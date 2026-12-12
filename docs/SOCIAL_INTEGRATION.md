@@ -30,7 +30,7 @@ This tests unauthenticated denials, profile privacy, rejection of private wellbe
 
 MainActivity constructs the controller through CliperooModel. The Gradle build selects live monitoring by default. Social defaults to LIVE if app/google-services.json exists and DEMO otherwise. Override independently with `-Pcliperoo.usage=DEMO` or `-Pcliperoo.social=LIVE`. An explicit LIVE build without configuration presents a sign-in error. It cannot create local demo exchanges.
 
-A guest claims a code with a write-only transaction and reads only after acceptance. Deploy these rules with the new client. Existing clients that first read the host Paper will be refused. Both sides can refresh the preview manually.
+A guest claims a code with a write-only transaction and reads only after acceptance. Deploy these rules with the new client. Existing clients that first read the host Paper will be refused. The shell observes acknowledged changes while started. Manual refresh is optional.
 
 ## 4. `SocialSession` + `ConsentGateway` Flow (UI Integration)
 Collect `controller.session.state` (`SocialStatus`) and invoke `controller.session` suspend methods from a main-thread coroutine:

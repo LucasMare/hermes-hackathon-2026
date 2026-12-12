@@ -1,0 +1,55 @@
+package com.cliperoo.app.wellbeing
+
+import android.content.Context
+import androidx.work.*
+import com.cliperoo.app.BuildConfig
+import com.cliperoo.app.data.LocalJsonStore
+import java.time.LocalTime
+import java.util.concurrent.TimeUnit
+
+internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean) {
+    fun permits(live: Boolean, granted: Boolean, hour: Int) =
+        live && enabled && granted && !(quietNights && (hour >= 22 || hour < 8))
+
+    fun save(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean("enabled", enabled).putBoolean("quiet", quietNights).apply()
+        schedule(context)
+    }
+
+    fun schedule(context: Context) {
+        val work = WorkManager.getInstance(context)
+        if (!enabled || BuildConfig.USAGE_MODE != "LIVE") {
+            work.cancelUniqueWork(WORK)
+            return
+        }
+        work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<ClipperWorker>(15, TimeUnit.MINUTES).build())
+    }
+
+    companion object {
+        private const val FILE = "clipper_alerts"
+        private const val WORK = "cliperoo.contextual"
+        fun read(context: Context): AlertOptions {
+            val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            return AlertOptions(prefs.getBoolean("enabled", false), prefs.getBoolean("quiet", true))
+        }
+    }
+}
+
+class ClipperWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val context = applicationContext
+        if (!AlertOptions.read(context).permits(BuildConfig.USAGE_MODE == "LIVE",
+                AndroidUsageAccessChecker(context).isNotificationPermissionGranted(), LocalTime.now().hour)
+            || visible || isStopped) return Result.success()
+        val apps = LocalJsonStore(context).load().selectedApps
+        if (apps.isNotEmpty()) AndroidWellbeingGateway(context).evaluateFromBackground(apps)
+        return Result.success()
+    }
+
+    companion object {
+        // Process importance alone also reports a running worker as foreground on some devices.
+        @Volatile internal var visible = false
+    }
+}

@@ -171,6 +171,7 @@ fun paperStyleLabel(style: String): String = when (style) {
 }
 
 fun stickerLabel(id: String): String = when (id) {
+    "photo" -> "Photo"
     "moon" -> "Crescent Moon"
     "star" -> "Lucky Star"
     "coffee" -> "Warm Cup"

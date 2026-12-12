@@ -4,10 +4,42 @@
       "collectionGroup": "clipEvents",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "participantUids", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
+        {
+          "fieldPath": "participantUids",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "createdAt",
+          "order": "DESCENDING"
+        }
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "users",
+      "fieldPath": "paper.photos",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "clipInvitations",
+      "fieldPath": "creatorSnapshot.paper.photos",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "clipInvitations",
+      "fieldPath": "joinerSnapshot.paper.photos",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "clipEvents",
+      "fieldPath": "creatorSnapshot.paper.photos",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "clipEvents",
+      "fieldPath": "joinerSnapshot.paper.photos",
+      "indexes": []
+    }
+  ]
 }

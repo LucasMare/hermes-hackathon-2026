@@ -1,11 +1,12 @@
 package com.cliperoo.app.core
 
-import com.cliperoo.app.data.SocialException
+import com.cliperoo.app.data.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 data class SocialStatus(
@@ -13,7 +14,9 @@ data class SocialStatus(
     val loading: Boolean = false,
     val error: String? = null,
     val code: String? = null,
-    val preview: ConsentPreview? = null
+    val preview: ConsentPreview? = null,
+    val completed: Boolean = false,
+    val syncing: Boolean = false
 )
 
 /** Call from a main-thread coroutine. No live identity or invitation enters LocalStore. */
@@ -66,7 +69,7 @@ class SocialSession internal constructor(
     }
 
     suspend fun create() = runAction("Invitation creation failed.") {
-        status.value = status.value.copy(code = null, preview = null)
+        status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         val profile = local.value.profile
         val invite = withContext(Dispatchers.IO) { createInvitation(profile) }
         check(invite.code.isNotBlank())
@@ -74,11 +77,108 @@ class SocialSession internal constructor(
     }
 
     suspend fun join(code: String) = runAction("Could not join this invitation.") {
-        status.value = status.value.copy(code = null, preview = null)
+        status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         require(code.isNotBlank())
         val profile = local.value.profile
         withContext(Dispatchers.IO) { joinInvitation(code, profile) }
         status.value = status.value.copy(code = code, preview = null)
+    }
+
+    suspend fun cancel() = runAction("Could not cancel this invitation.") {
+        val code = checkNotNull(status.value.code)
+        val live = this as ObservableConsentGateway
+        val profile = local.value.profile
+        withContext(Dispatchers.IO) { live.cancelInvitation(code, profile) }
+        if (status.value.code == code) endInvite("Invitation cancelled.")
+    }
+
+    private fun endInvite(reason: String) {
+        status.value = status.value.copy(code = null, preview = null, syncing = false,
+            completed = false, error = reason)
+    }
+
+    /** One collector owned by the started app shell, independent of the current tab. */
+    suspend fun observe(code: String) {
+        val live = gateway as? ObservableConsentGateway ?: return
+        val uid = local.value.profile.id
+        val normalized = ClipQrCodec.parseCode(code)
+        var retry = 1000L
+        var deadline = state.value.preview?.invitation?.expiresAt
+        while (state.value.code == code && !state.value.completed) {
+            try {
+                var terminal = false
+                coroutineScope {
+                    val stream = live.observeInvitation(code).distinctUntilChanged().produceIn(this)
+                    try {
+                        while (!terminal && state.value.code == code) {
+                            val remaining = deadline?.minus(System.currentTimeMillis())
+                            val result = if (remaining == null) stream.receiveCatching() else
+                                withTimeoutOrNull(remaining.coerceAtLeast(1L)) { stream.receiveCatching() }
+                            if (state.value.code != code) break
+                            if (result == null) {
+                                endInvite("Invitation expired.")
+                                terminal = true
+                                break
+                            }
+                            if (result.isClosed) {
+                                result.exceptionOrNull()?.let { throw it }
+                                break
+                            }
+                            val update = result.getOrThrow()
+                            if (update == null) {
+                                status.value = status.value.copy(syncing = true)
+                                continue
+                            }
+                            check(update.code == normalized)
+                            deadline = update.expiresAtMillis
+                            terminal = applyUpdate(code, uid, update)
+                            retry = 1000L
+                        }
+                    } finally {
+                        stream.cancel()
+                    }
+                }
+                if (terminal) return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: SocialException.PermissionDenied) {
+                if (state.value.code == code) endInvite("This invitation is no longer accessible.")
+                return
+            } catch (_: SocialException.InvitationNotFound) {
+                if (state.value.code == code) endInvite("Invitation no longer available.")
+                return
+            } catch (_: Exception) {
+                if (state.value.code != code) return
+                status.value = status.value.copy(syncing = true)
+            }
+            delay(retry)
+            retry = (retry * 2).coerceAtMost(30000L)
+        }
+    }
+
+    private suspend fun applyUpdate(code: String, uid: String, update: InvitationState): Boolean {
+        val own = checkNotNull(update.ownSnapshot(uid))
+        val other = update.otherSnapshot(uid)
+        check(other?.userId != uid)
+        if (update.status == InvitationStatus.CANCELLED || update.isExpired()) {
+            endInvite(if (update.status == InvitationStatus.CANCELLED) "Invitation cancelled." else "Invitation expired.")
+            return true
+        }
+        val preview = ConsentPreview(ClipInvitation(code, update.expiresAtMillis),
+            own, other, update.hasConfirmed(uid), update.otherConfirmed(uid))
+        val done = update.status == InvitationStatus.COMPLETED
+        if (done) {
+            check(preview.ownConfirmed && preview.otherConfirmed && update.completedAtMillis != null)
+            val expected = checkNotNull(update.toClipEventFor(uid))
+            val profile = local.value.profile
+            val events = withContext(Dispatchers.IO) { gateway.loadArchive(profile) }
+            if (state.value.code != code) return true
+            check(events.single { it.id == expected.id } == expected)
+            publishArchive(profile, events)
+        }
+        status.value = status.value.copy(preview = preview, completed = done,
+            syncing = false, error = null)
+        return done
     }
 
     suspend fun refreshPreview() = runAction("Could not refresh the invitation.") {
@@ -87,7 +187,7 @@ class SocialSession internal constructor(
         val result = withContext(Dispatchers.IO) { preview(code) }
         check(result.invitation.code == code && result.own.userId == local.value.profile.id)
         check(result.other?.userId != result.own.userId)
-        status.value = status.value.copy(preview = result)
+        if (state.value.code == code && !state.value.completed) status.value = status.value.copy(preview = result)
     }
 
     suspend fun confirm(shown: ConsentPreview) = runAction("Confirmation failed. Refresh the invitation.") {
@@ -100,6 +200,10 @@ class SocialSession internal constructor(
     suspend fun refreshArchive() = runAction("Archive refresh failed.") {
         val profile = local.value.profile
         val events = withContext(Dispatchers.IO) { loadArchive(profile) }
+        publishArchive(profile, events)
+    }
+
+    private fun publishArchive(profile: Profile, events: List<ClipEvent>) {
         check(events.all { it.own.userId == profile.id && it.other.userId != profile.id })
         check(events.distinctBy { it.id }.size == events.size)
         publish(local.value.copy(archive = events))

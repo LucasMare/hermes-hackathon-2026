@@ -9,11 +9,13 @@ import {
   assertSucceeds
 } from '@firebase/rules-unit-testing';
 import {
+  Bytes,
   arrayUnion,
   collection,
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   query,
   runTransaction,
   serverTimestamp,
@@ -308,4 +310,93 @@ test('Paper stickers reject nested usage fields and allow the full catalog', asy
   await assertFails(setDoc(ref, openInviteDoc(code, 'alice', own)));
   delete own.paper.stickers[7].strain;
   await assertSucceeds(setDoc(ref, openInviteDoc(code, 'alice', own)));
+});
+
+function photos(count = 4, size = 32768) {
+  return Array.from({length: count}, (_, i) => ({
+    image: Bytes.fromUint8Array(new Uint8Array(size).fill(i + 1)),
+    x: 0.3, y: 0.5, scale: 1.5, rotation: -12
+  }));
+}
+
+test('private image data is bounded and not readable by other accounts', async () => {
+  const a = testEnv.authenticatedContext('a').firestore();
+  const b = testEnv.authenticatedContext('b').firestore();
+  const ref = doc(a, 'users/a');
+  const save = images => setDoc(ref, {
+    uid: 'a', name: 'A', signature: 'photo',
+    paper: {style: 'rose', stickers: [], photos: images},
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+  });
+  await assertFails(save([]));
+  await assertFails(save(photos(5)));
+  await assertFails(save(photos(1, 32769)));
+  await assertFails(save([{...photos(1)[0], image: 'file:///local.png'}]));
+  await assertFails(save([{...photos(1)[0], usage: 100}]));
+  await assertSucceeds(save(photos()));
+  await assertFails(getDoc(doc(b, 'users/a')));
+});
+
+test('both full Papers with photo seals survive atomic exchange and reject later changes', async () => {
+  const code = 'ABCDEFGHJKMNPQ29';
+  const client = uid => testEnv.authenticatedContext(uid).firestore();
+  const a = client('a'), b = client('b'), c = client('c');
+  const snap = uid => {
+    const s = snapshot(uid, uid, 'moon');
+    s.signature = 'photo';
+    s.paper.stickers = Array.from({length: 4}, () => ({...s.paper.stickers[0]}));
+    s.paper.photos = photos();
+    return s;
+  };
+  const host = snap('a'), guest = snap('b');
+  const invite = db => doc(db, 'clipInvitations', code);
+  const event = db => doc(db, 'clipEvents', code);
+  await assertSucceeds(setDoc(invite(a), openInviteDoc(code, 'a', host)));
+  await assertFails(getDoc(invite(c)));
+  await assertSucceeds(updateDoc(invite(b), {
+    joinerUid: 'b', participantUids: arrayUnion('b'), joinerSnapshot: guest, status: 'JOINED'
+  }));
+  await assertSucceeds(updateDoc(invite(a), {creatorConfirmed: true}));
+  await assertSucceeds(runTransaction(b, async tx => {
+    tx.update(invite(b), {joinerConfirmed: true, status: 'COMPLETED', completedAt: serverTimestamp()});
+    tx.set(event(b), {id: code, invitationId: code, participantUids: ['a','b'],
+      creatorSnapshot: host, joinerSnapshot: guest, signatureIds: ['photo','photo'], createdAt: serverTimestamp()});
+  }));
+  assert.deepEqual((await getDoc(event(a))).data().joinerSnapshot, guest);
+  assert.deepEqual((await getDoc(event(b))).data().creatorSnapshot, host);
+  await assertFails(getDoc(event(c)));
+  await assertFails(updateDoc(event(a), {'creatorSnapshot.paper.photos': []}));
+});
+
+test('a started host listener sees the guest and cancellation without a manual read', async () => {
+  const host = testEnv.authenticatedContext('a').firestore();
+  const guest = testEnv.authenticatedContext('b').firestore();
+  const code = 'ABCDEFGHJKMNPQ26';
+  const ref = db => doc(db, 'clipInvitations', code);
+  await setDoc(ref(host), openInviteDoc(code, 'a', snapshot('a', 'A', 'moon')));
+  const seen = [];
+  let unsubscribe;
+  let timeout;
+  try {
+    await new Promise((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error('Listener timed out')), 10000);
+      unsubscribe = onSnapshot(ref(host), {includeMetadataChanges: true}, result => {
+        if (result.metadata.hasPendingWrites || result.metadata.fromCache) return;
+        const state = result.data();
+        if (seen.includes(state.status)) return;
+        seen.push(state.status);
+        if (state.status === 'OPEN') {
+          updateDoc(ref(guest), {joinerUid: 'b', participantUids: arrayUnion('b'),
+            joinerSnapshot: snapshot('b', 'B', 'cat'), status: 'JOINED'}).catch(reject);
+        } else if (state.status === 'JOINED') {
+          if (state.joinerSnapshot.name !== 'B') return reject(new Error('Wrong Paper'));
+          updateDoc(ref(guest), {status: 'CANCELLED'}).catch(reject);
+        } else if (state.status === 'CANCELLED') resolve();
+      }, reject);
+    });
+    assert.deepEqual(seen, ['OPEN', 'JOINED', 'CANCELLED']);
+  } finally {
+    clearTimeout(timeout);
+    unsubscribe?.();
+  }
 });

@@ -2,7 +2,7 @@
 
 Cliperoo is an Android wellbeing app. Select the apps you want to observe. Clipper and your Paper respond to usage patterns and recover with time away. There are no daily budgets or app locks.
 
-See [MVP verification and setup](docs/MVP_VERIFICATION.md) for the combined build, Firebase instructions, test evidence and remaining two-phone checks. [START_HERE.md](START_HERE.md) describes the original starter kit.
+See [post-integration acceptance](docs/POST_INTEGRATION.md) for notifications, live CLIP, Sticker Studio, tests and deployment. [Baseline verification](docs/MVP_VERIFICATION.md) describes the earlier combined build. [START_HERE.md](START_HERE.md) describes the original starter kit.
 
 ## Run locally
 

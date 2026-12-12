@@ -1,6 +1,9 @@
 package com.cliperoo.app.data
 
 import com.cliperoo.app.core.Paper
+import com.cliperoo.app.core.PhotoSticker
+import com.cliperoo.app.core.StickerImage
+import com.google.firebase.firestore.Blob
 import com.cliperoo.app.core.PaperSnapshot
 import com.cliperoo.app.core.Profile
 import com.cliperoo.app.core.Sticker
@@ -13,6 +16,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -161,13 +165,19 @@ class FirestoreSocialBackend(
 
     override fun observeInvitation(code: String): Flow<InvitationRecord?> = callbackFlow {
         val inviteRef = firestore.collection(FirestorePaths.CLIP_INVITATIONS).document(code)
-        val registration = inviteRef.addSnapshotListener { snapshot, error ->
+        val registration = inviteRef.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 close(mapException(error, "Failed while observing CLIP invitation"))
                 return@addSnapshotListener
             }
-            if (snapshot == null || !snapshot.exists()) {
+            // Local estimates must never count as a second consent. Include metadata so
+            // the server acknowledgement arrives even if no field value changes.
+            if (snapshot?.metadata?.hasPendingWrites() == true) return@addSnapshotListener
+            if (snapshot == null || snapshot.metadata.isFromCache) {
                 trySend(null)
+            } else if (!snapshot.exists()) {
+                close(SocialException.InvitationNotFound("Invitation is no longer available."))
+                return@addSnapshotListener
             } else {
                 try {
                     trySend(parseInvitationRecord(snapshot))
@@ -495,39 +505,52 @@ class FirestoreSocialBackend(
         return PaperSnapshot(userId = userId, name = name, signature = signature, paper = parsePaper(paperMap))
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun parsePaper(map: Map<String, Any?>): Paper {
-        val style = (map[FirestoreFields.STYLE] as? String)
-            ?.takeIf { it in SocialConstants.VALID_PAPER_STYLES }
-            ?: "cream"
-        val rawStickers = map[FirestoreFields.STICKERS] as? List<*> ?: emptyList<Any?>()
-        val stickers = rawStickers.mapNotNull { item ->
-            val stickerMap = item as? Map<String, Any?> ?: return@mapNotNull null
-            val id = stickerMap[FirestoreFields.STICKER_ID] as? String ?: return@mapNotNull null
-            val x = (stickerMap[FirestoreFields.STICKER_X] as? Number)?.toFloat() ?: 0f
-            val y = (stickerMap[FirestoreFields.STICKER_Y] as? Number)?.toFloat() ?: 0f
-            val rotation = (stickerMap[FirestoreFields.STICKER_ROTATION] as? Number)?.toFloat() ?: 0f
-            Sticker(id = id, x = x, y = y, rotation = rotation)
-        }
-        return Paper(style = style, stickers = stickers)
-    }
-
-    private fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf(
-        FirestoreFields.STYLE to paper.style,
-        FirestoreFields.STICKERS to paper.stickers.map { sticker ->
-            hashMapOf<String, Any>(
-                FirestoreFields.STICKER_ID to sticker.id,
-                FirestoreFields.STICKER_X to sticker.x.toDouble(),
-                FirestoreFields.STICKER_Y to sticker.y.toDouble(),
-                FirestoreFields.STICKER_ROTATION to sticker.rotation.toDouble()
-            )
-        }
-    )
-
     private fun snapshotToMap(snapshot: PaperSnapshot): Map<String, Any> = hashMapOf(
         FirestoreFields.SNAP_USER_ID to snapshot.userId,
         FirestoreFields.NAME to snapshot.name,
         FirestoreFields.SIGNATURE to snapshot.signature,
         FirestoreFields.PAPER to paperToMap(snapshot.paper)
     )
+}
+
+@Suppress("UNCHECKED_CAST")
+internal fun parsePaper(map: Map<String, Any?>): Paper {
+    val style = (map[FirestoreFields.STYLE] as? String)
+        ?.takeIf { it in SocialConstants.VALID_PAPER_STYLES }
+        ?: "cream"
+    val rawStickers = map[FirestoreFields.STICKERS] as? List<*> ?: emptyList<Any?>()
+    val stickers = rawStickers.mapNotNull { item ->
+        val stickerMap = item as? Map<String, Any?> ?: return@mapNotNull null
+        val id = stickerMap[FirestoreFields.STICKER_ID] as? String ?: return@mapNotNull null
+        val x = (stickerMap[FirestoreFields.STICKER_X] as? Number)?.toFloat() ?: 0f
+        val y = (stickerMap[FirestoreFields.STICKER_Y] as? Number)?.toFloat() ?: 0f
+        val rotation = (stickerMap[FirestoreFields.STICKER_ROTATION] as? Number)?.toFloat() ?: 0f
+        Sticker(id = id, x = x, y = y, rotation = rotation)
+    }
+    val rawPhotos = map["photos"] as? List<*> ?: emptyList<Any>()
+    require(rawPhotos.size <= PhotoSticker.MAX_COUNT)
+    val photos = rawPhotos.map { entry ->
+        val photo = entry as Map<*, *>
+        fun number(key: String) = (photo[key] as Number).toFloat()
+        val image = StickerImage.fromBytes((photo["image"] as Blob).toBytes())
+        PhotoSticker(image, number("x"), number("y"), number("scale"), number("rotation"))
+    }
+    return Paper(style, stickers, photos)
+}
+
+internal fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>(
+    FirestoreFields.STYLE to paper.style,
+    FirestoreFields.STICKERS to paper.stickers.map { sticker ->
+        hashMapOf<String, Any>(
+            FirestoreFields.STICKER_ID to sticker.id,
+            FirestoreFields.STICKER_X to sticker.x.toDouble(),
+            FirestoreFields.STICKER_Y to sticker.y.toDouble(),
+            FirestoreFields.STICKER_ROTATION to sticker.rotation.toDouble()
+        )
+    }
+).apply {
+    if (paper.photos.isNotEmpty()) put("photos", paper.photos.map {
+        mapOf("image" to Blob.fromBytes(it.image.bytes()), "x" to it.x.toDouble(),
+            "y" to it.y.toDouble(), "rotation" to it.rotation.toDouble(), "scale" to it.scale.toDouble())
+    })
 }

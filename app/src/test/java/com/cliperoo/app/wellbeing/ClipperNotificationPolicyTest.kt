@@ -85,4 +85,25 @@ class ClipperNotificationPolicyTest {
             ),
         )
     }
+
+    @Test fun consentAndNightBoundaries() {
+        val options = AlertOptions(true, true)
+        assertEquals(false, options.permits(true, false, 12))
+        assertEquals(false, options.permits(false, true, 12))
+        assertEquals(false, options.copy(enabled = false).permits(true, true, 12))
+        for (hour in 0..23) assertEquals(hour in 8..21, options.permits(true, true, hour))
+        assertEquals(true, options.copy(quietNights = false).permits(true, true, 1))
+    }
+
+    @Test fun restartRetainsSuppressionAndContext() {
+        val message = policy.evaluate(snapshot(32, patterns = setOf(UsagePattern.REPEATED_OPENINGS)),
+            null, null, now, false)!!
+        assertEquals(true, message.body.contains("check-ins"))
+        val restored = CheckpointJson.decode(CheckpointJson.encode(BehavioralCheckpoint(
+            lastNotifiedAtMs = now, lastNotifiedMood = message.mood)))
+        assertNull(policy.evaluate(snapshot(35), restored.lastNotifiedMood, restored.lastNotifiedAtMs,
+            now + 10000000, false))
+        assertNull(policy.evaluate(snapshot(90), restored.lastNotifiedMood, restored.lastNotifiedAtMs,
+            now - 100, false))
+    }
 }

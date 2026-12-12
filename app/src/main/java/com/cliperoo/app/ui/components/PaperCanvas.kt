@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import com.cliperoo.app.core.photoSeal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -197,6 +199,20 @@ fun PaperSheet(
                     }
                 }
 
+                paper.photos.forEach { photo ->
+                    val edge = (stickerSize * photo.scale).coerceAtMost(minOf(innerW, innerH) * .65f)
+                    val selected = selectedStickerId == photo.image.id
+                    val position = Modifier.offset(
+                        x = (innerW - edge).coerceAtLeast(0.dp) * photo.x,
+                        y = (innerH - edge - 32.dp).coerceAtLeast(0.dp) * photo.y
+                    ).size(edge).rotate(photo.rotation)
+                    PhotoBadge(photo.image, position
+                        .then(if (selected) Modifier.border(2.dp, CliperooColors.SageDeep, RoundedCornerShape(6.dp)) else Modifier)
+                        .then(if (onStickerTap != null) Modifier.clickable {
+                            onStickerTap(Sticker(photo.image.id, photo.x, photo.y, photo.rotation))
+                        } else Modifier))
+                }
+
                 // Distinct wax-seal signature stamp at bottom-start
                 if (signatureId != null) {
                     val sigEmoji = stickerCatalog[signatureId].orEmpty()
@@ -215,7 +231,9 @@ fun PaperSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(
+                            val image = paper.photoSeal(signatureId)
+                            if (image != null) PhotoBadge(image, Modifier.size(if (compact) 20.dp else 28.dp))
+                            else Text(
                                 text = sigEmoji,
                                 fontSize = if (compact) 13.sp else 16.sp
                             )
@@ -256,6 +274,7 @@ fun PaperSheet(
                     showAura = !compact
                 )
                 signatureId?.let { id ->
+                    paper.photoSeal(id)?.let { PhotoBadge(it, Modifier.align(Alignment.BottomEnd).size(28.dp)) }
                     stickerCatalog[id]?.let { emoji ->
                         DieCutStickerBadge(
                             emoji, "Clipper’s ${stickerLabel(id)} seal", -8f,
