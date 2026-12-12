@@ -134,6 +134,15 @@ class AppController(
         removePaperPlacement(photoPlacementKey(editableProfile().paper.photos.indexOfFirst { it.image == image }))
     }
 
+    internal fun removeAllPaperPlacements() {
+        val profile = draft.value?.takeIf { it.id == state.value.profile.id } ?: return
+        val signature = if (profile.signature == PhotoSticker.SIGNATURE) "moon" else profile.signature
+        applyProfileEdit(profile.copy(
+            signature = signature,
+            paper = profile.paper.copy(stickers = emptyList(), photos = emptyList())
+        ))
+    }
+
     internal fun removePaperPlacement(id: String) {
         val profile = editableProfile()
         val paper = profile.paper

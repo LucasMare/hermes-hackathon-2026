@@ -52,13 +52,15 @@ internal fun StickerStudio(
         if (uri != null && canEdit) task { source = withContext(Dispatchers.IO) { loadPickedImage(context, uri) } }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton(
-            onClick = {
+        TrayTool(
+            label = "Add photo",
+            icon = TrayIcon.PHOTO,
+            click = {
                 runCatching { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
                     .onFailure { feedback = "Photo picker unavailable on this device." }
             },
             enabled = enabled && !busy && !full,
-        ) { Text("Add photo") }
+        )
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (full) Text(PaperCapacity.MESSAGE)
         if (feedback.isNotBlank()) Text(feedback, color = CliperooColors.Terracotta)
