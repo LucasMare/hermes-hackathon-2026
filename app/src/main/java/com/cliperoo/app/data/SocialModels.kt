@@ -189,6 +189,7 @@ internal fun Profile.toSanitizedInitialProfile(uid: String): Profile {
 
 internal fun PaperSnapshot.normalizedForComparison(): PaperSnapshot = PaperSnapshot(
     userId = userId,
+    finish = finish,
     name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
     signature = signature,
     paper = Paper(

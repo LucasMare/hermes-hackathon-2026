@@ -30,13 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -46,12 +43,34 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cliperoo.app.core.Paper
+import com.cliperoo.app.core.PaperFinish
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.graphics.graphicsLayer
 import com.cliperoo.app.core.Sticker
 import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.core.stickerCatalog
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.paperStyleLabel
 import com.cliperoo.app.ui.theme.stickerLabel
+
+/** Lay out at one physical sheet ratio so consent and Archive thumbnails have identical placements. */
+@Composable
+internal fun MountedPaper(paper: Paper, signature: String, owner: String, finish: PaperFinish,
+                          maxHeight: Dp, modifier: Modifier = Modifier, showClipper: Boolean = true, available: Boolean = true) {
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val templateWidth = 320.dp
+        val templateHeight = if (showClipper) 382.dp else 360.dp
+        val scale = minOf(maxWidth / templateWidth, maxHeight / templateHeight)
+        Box(Modifier.size(templateWidth * scale, templateHeight * scale), contentAlignment = Alignment.Center) {
+            Box(Modifier.wrapContentSize(Alignment.Center, unbounded = true)
+                .requiredSize(templateWidth, templateHeight).graphicsLayer { scaleX = scale; scaleY = scale }) {
+                PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = signature, ownerName = owner, finish = finish,
+                    showClipper = showClipper, height = 360.dp)
+            }
+        }
+    }
+}
 
 @Composable
 fun PaperSheet(
@@ -64,9 +83,10 @@ fun PaperSheet(
     selectedStickerId: String? = null,
     onStickerTap: ((Sticker) -> Unit)? = null,
     height: Dp = 300.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    finish: com.cliperoo.app.core.PaperFinish = com.cliperoo.app.core.PaperFinish.from(wellbeing)
 ) {
-    val targetStrain = if (wellbeing.available) wellbeing.strain.coerceIn(0, 100).toFloat() else 0f
+    val targetStrain = finish.crease * 100f
     val animatedStrain by animateFloatAsState(
         targetValue = targetStrain,
         animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
@@ -124,7 +144,7 @@ fun PaperSheet(
                     .padding(horizontal = 6.dp)
                     .offset(y = 5.dp)
                     .rotate(0.9f),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(2.dp),
                 color = Color(0xFFE7DEC9),
                 border = BorderStroke(1.dp, CliperooColors.DeskBorder.copy(alpha = 0.7f))
             ) {}
@@ -137,10 +157,10 @@ fun PaperSheet(
                 .height(height)
                 .align(Alignment.BottomCenter)
                 .rotate(sheetTilt),
-            shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
+            shape = RoundedCornerShape(2.dp),
             color = weatheredBg,
             border = BorderStroke(1.2.dp, weatheredEdge),
-            shadowElevation = if (compact) 2.dp else 6.dp
+            shadowElevation = if (compact) 1.dp else 3.dp
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -159,16 +179,6 @@ fun PaperSheet(
                     )
                     if (strainFraction > 0.04f) {
                         drawPaperCreases(strainFraction = strainFraction)
-                    }
-                    if (strainFraction > 0.42f) {
-                        val vignetteAlpha = ((strainFraction - 0.42f) / 0.58f) * 0.22f
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color.Transparent, CliperooColors.VignetteTint.copy(alpha = vignetteAlpha)),
-                                center = Offset(size.width * 0.5f, size.height * 0.48f),
-                                radius = size.maxDimension * 0.72f
-                            )
-                        )
                     }
                 }
 
@@ -250,17 +260,7 @@ fun PaperSheet(
                     }
                 }
 
-                // Subtle paper stock tag at bottom-end (non-compact)
-                if (!compact) {
-                    Text(
-                        text = paperStyleLabel(paper.style),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CliperooColors.MutedInk.copy(alpha = 0.75f),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 10.dp, bottom = 2.dp)
-                    )
-                }
+
             }
         }
 
@@ -268,10 +268,10 @@ fun PaperSheet(
         if (showClipper) {
             Box(Modifier.align(Alignment.TopEnd).padding(end = if (compact) 6.dp else 10.dp)) {
                 ClipperMascot(
-                    mood = wellbeing.mood,
+                    mood = finish.expression,
                     available = wellbeing.available,
                     size = clipperSize,
-                    showAura = !compact
+                    showAura = false
                 )
                 signatureId?.let { id ->
                     paper.photoSeal(id)?.let { PhotoBadge(it, Modifier.align(Alignment.BottomEnd).size(28.dp)) }
@@ -342,16 +342,6 @@ private fun DrawScope.drawPaperTextureAndFrame(
         }
     }
 
-    // Inner stationery border frame
-    val inset = if (compact) 4.dp.toPx() else 6.dp.toPx()
-    drawRoundRect(
-        color = edgeColor.copy(alpha = 0.55f),
-        topLeft = Offset(inset, inset),
-        size = Size(size.width - inset * 2f, size.height - inset * 2f),
-        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-        style = Stroke(width = 1.dp.toPx())
-    )
-
     // Subtle dog-ear crease in bottom-right corner that deepens with strain
     val fold = (14.dp.toPx() + strainFraction * 12.dp.toPx()) * if (compact) 0.7f else 1f
     val dogEar = Path().apply {
@@ -368,25 +358,19 @@ private fun DrawScope.drawPaperCreases(strainFraction: Float) {
     val h = size.height
 
     fun drawBevelCrease(start: Offset, end: Offset, strength: Float) {
-        val alpha = (strength * 0.62f).coerceIn(0f, 0.72f)
-        val strokeW = (1.3f + strength * 1.1f).dp.toPx()
-        // Shadow valley
-        drawLine(
-            color = CliperooColors.CreaseShadow.copy(alpha = alpha),
-            start = start,
-            end = end,
-            strokeWidth = strokeW,
-            cap = StrokeCap.Round
-        )
-        // Adjacent paper highlight ridge
-        val offset = 1.4.dp.toPx()
-        drawLine(
-            color = Color.White.copy(alpha = alpha * 0.65f),
-            start = start + Offset(offset, offset),
-            end = end + Offset(offset, offset),
-            strokeWidth = (strokeW * 0.65f),
-            cap = StrokeCap.Round
-        )
+        val diff = end - start
+        val length = diff.getDistance().coerceAtLeast(1f)
+        val normal = Offset(-diff.y / length, diff.x / length)
+        val ridge = normal * (5f + 6f * strength).dp.toPx()
+        val face = Path().apply {
+            moveTo(start.x, start.y); lineTo(end.x, end.y)
+            lineTo(end.x + ridge.x, end.y + ridge.y); lineTo(start.x + ridge.x, start.y + ridge.y)
+            close()
+        }
+        drawPath(face, Brush.linearGradient(
+            listOf(CliperooColors.CreaseShadow.copy(alpha = .17f * strength), Color.Transparent),
+            start, start + ridge))
+        drawLine(Color.White.copy(alpha = strength * .70f), start, end, .85.dp.toPx())
     }
 
     // Stage 1: early diagonal fold

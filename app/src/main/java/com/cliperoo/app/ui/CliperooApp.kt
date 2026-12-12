@@ -1,10 +1,9 @@
 package com.cliperoo.app.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,8 +43,6 @@ import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.ui.components.AppsInkIcon
 import com.cliperoo.app.ui.components.ArchiveInkIcon
 import com.cliperoo.app.ui.components.ClipInkIcon
-import com.cliperoo.app.ui.components.HomeInkIcon
-import com.cliperoo.app.ui.components.ModeBanner
 import com.cliperoo.app.ui.components.PaperInkIcon
 import com.cliperoo.app.ui.components.PaperSheet
 import com.cliperoo.app.ui.screens.AppsScreen
@@ -56,15 +53,14 @@ import com.cliperoo.app.ui.screens.OnboardingScreen
 import com.cliperoo.app.ui.screens.PaperEditorScreen
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.CliperooTheme
-import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
 import kotlinx.coroutines.launch
 
 private enum class CliperooTab(val label: String) {
-    HOME("Home"),
+    HOME("My Paper"),
     PAPER("Paper"),
-    CLIP("CLIP"),
+    CLIP("Let’s CLIP"),
     ARCHIVE("Archive"),
-    APPS("Apps")
+    APPS("Settings")
 }
 
 @Composable
@@ -79,16 +75,11 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     val scope = rememberCoroutineScope()
     val isLiveSocial = controller.social.mode == Mode.LIVE
 
-    val isFreshProfile = state.profile.name.isBlank() &&
-        state.selectedApps.isEmpty() &&
-        state.profile.paper.stickers.isEmpty() &&
-        state.archive.isEmpty()
-
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings = remember { context.getSharedPreferences("cliperoo_ui", android.content.Context.MODE_PRIVATE) }
-    val welcomeKey = "welcome_done_${controller.social.mode}"
+    val welcomeKey = "privacy_explained_v2"
     var showOnboarding by rememberSaveable {
-        mutableStateOf(isFreshProfile && !settings.getBoolean(welcomeKey, false))
+        mutableStateOf(!settings.getBoolean(welcomeKey, false))
     }
     fun finishWelcome() {
         settings.edit().putBoolean(welcomeKey, true).apply()
@@ -98,7 +89,6 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     LaunchedEffect(openHome) {
         if (openHome > 0) {
             currentTab = CliperooTab.HOME.name
-            showOnboarding = false
         }
     }
     var hasUnsavedLiveChanges by rememberSaveable { mutableStateOf(false) }
@@ -106,8 +96,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     var pendingLeaveTab by remember { mutableStateOf<CliperooTab?>(null) }
 
     // In live social mode, sign in once per activity session and fetch initial cloud archive
-    LaunchedEffect(isLiveSocial) {
-        if (isLiveSocial && !controller.session.state.value.signedIn) {
+    LaunchedEffect(isLiveSocial, showOnboarding) {
+        if (!showOnboarding && isLiveSocial && !controller.session.state.value.signedIn) {
             controller.session.signIn()
             if (controller.session.state.value.signedIn) {
                 controller.session.refreshArchive()
@@ -144,11 +134,6 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
         if (showOnboarding) {
             Scaffold(containerColor = CliperooColors.DeskBackground) { padding ->
                 OnboardingScreen(
-                    state = state,
-                    socialStatus = socialStatus,
-                    controller = controller,
-                    onSignIn = ::signInAndLoadArchive,
-                    onLiveSaveAndFinish = { saveLiveProfile(::finishWelcome) },
                     onFinish = ::finishWelcome,
                     modifier = Modifier.padding(padding)
                 )
@@ -169,6 +154,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                 }
             }
 
+            BackHandler(enabled = activeTab != CliperooTab.HOME) { requestTabChange(CliperooTab.HOME) }
             Scaffold(
                 containerColor = CliperooColors.DeskBackground,
                 bottomBar = {
@@ -178,8 +164,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                             containerColor = CliperooColors.DeskSurfaceElevated,
                             tonalElevation = 0.dp
                         ) {
-                            CliperooTab.entries.forEach { tab ->
-                                val selected = activeTab == tab
+                            listOf(CliperooTab.HOME, CliperooTab.CLIP, CliperooTab.ARCHIVE).forEach { tab ->
+                                val selected = activeTab == tab || (tab == CliperooTab.HOME && activeTab in listOf(CliperooTab.PAPER, CliperooTab.APPS))
                                 val iconTint = if (selected) CliperooColors.SageDeep else CliperooColors.MutedInk
                                 NavigationBarItem(
                                     selected = selected,
@@ -193,9 +179,9 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     ),
                                     icon = {
                                         when (tab) {
-                                            CliperooTab.HOME -> HomeInkIcon(tint = iconTint, filled = selected)
+                                            CliperooTab.HOME -> PaperInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.PAPER -> PaperInkIcon(tint = iconTint, filled = selected)
-                                            CliperooTab.CLIP -> ClipInkIcon(tint = iconTint, filled = selected)
+                                            CliperooTab.CLIP -> ClipInkIcon(tint = CliperooColors.SageDeep, size = 30.dp, filled = true)
                                             CliperooTab.ARCHIVE -> ArchiveInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.APPS -> AppsInkIcon(tint = iconTint, filled = selected)
                                         }
@@ -213,98 +199,90 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                     }
                 }
             ) { padding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // Compact brand & mode header
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 600.dp)
+                            .fillMaxSize()
+                            .verticalScroll(key(activeTab) { rememberScrollState() })
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Column {
+                        // Masthead and contextual navigation
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("cliperoo.", style = MaterialTheme.typography.titleLarge)
+                            if (activeTab == CliperooTab.HOME) {
+                                TextButton(onClick = { requestTabChange(CliperooTab.APPS) }) { Text("Settings") }
+                            } else if (activeTab in listOf(CliperooTab.PAPER, CliperooTab.APPS)) {
+                                TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
+                            }
+                        }
+
+                        if (activeTab == CliperooTab.APPS || controller.wellbeing.mode == Mode.DEMO || !isLiveSocial) {
                             Text(
-                                text = "cliperoo.",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = CliperooColors.ForestInk
-                            )
-                            Text(
-                                text = "Collect memories, not screen time.",
-                                style = HandwrittenNoteStyle,
-                                color = CliperooColors.SagePrimary
+                                listOf(
+                                    if (controller.wellbeing.mode == Mode.DEMO) "Demo habits" else "Live habits",
+                                    if (!isLiveSocial) "Demo CLIP" else "Live CLIP"
+                                ).joinToString("   ·   "),
+                                style = MaterialTheme.typography.labelMedium, color = CliperooColors.MutedInk
                             )
                         }
-                    }
 
-                    ModeBanner(
-                        wellbeingMode = controller.wellbeing.mode,
-                        socialMode = controller.social.mode,
-                        wellbeingAvailable = state.wellbeing.available,
-                        socialSignedIn = socialStatus.signedIn
-                    )
-
-                    AnimatedContent(
-                        targetState = activeTab,
-                        transitionSpec = {
-                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-                        },
-                        label = "tabContent"
-                    ) { tab ->
-                        when (tab) {
-                            CliperooTab.HOME -> HomeScreen(
-                                state = state,
-                                controller = controller,
-                                onOpenWelcome = { showOnboarding = true },
-                                onOpenPaper = { requestTabChange(CliperooTab.PAPER) },
-                                onOpenApps = { requestTabChange(CliperooTab.APPS) }
-                            )
-                            CliperooTab.PAPER -> PaperEditorScreen(
-                                state = state,
-                                socialStatus = socialStatus,
-                                controller = controller,
-                                hasUnsavedLiveChanges = hasUnsavedLiveChanges,
-                                lastLiveSaveConfirmed = lastLiveSaveConfirmed,
-                                onLiveEdited = {
-                                    hasUnsavedLiveChanges = true
-                                    lastLiveSaveConfirmed = false
-                                },
-                                onSignIn = ::signInAndLoadArchive,
-                                onSaveProfile = { saveLiveProfile() }
-                            )
-                            CliperooTab.CLIP -> ClipScreen(
-                                state = state,
-                                socialStatus = socialStatus,
-                                controller = controller,
-                                hasUnsavedLiveChanges = isLiveSocial && hasUnsavedLiveChanges,
-                                onSaveProfile = { saveLiveProfile() },
-                                onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) }
-                            )
-                            CliperooTab.ARCHIVE -> ArchiveScreen(
-                                state = state,
-                                socialMode = controller.social.mode,
-                                socialStatus = socialStatus,
-                                onSignIn = ::signInAndLoadArchive,
-                                onRefreshArchive = {
-                                    scope.launch {
-                                        if (!controller.session.state.value.signedIn) {
-                                            controller.session.signIn()
+                        key(activeTab) {
+                            val tab = activeTab
+                            when (tab) {
+                                CliperooTab.HOME -> HomeScreen(
+                                    state = state,
+                                    onOpenPaper = { requestTabChange(CliperooTab.PAPER) }
+                                )
+                                CliperooTab.PAPER -> PaperEditorScreen(
+                                    state = state,
+                                    socialStatus = socialStatus,
+                                    controller = controller,
+                                    hasUnsavedLiveChanges = hasUnsavedLiveChanges,
+                                    lastLiveSaveConfirmed = lastLiveSaveConfirmed,
+                                    onLiveEdited = {
+                                        hasUnsavedLiveChanges = true
+                                        lastLiveSaveConfirmed = false
+                                    },
+                                    onSignIn = ::signInAndLoadArchive,
+                                    onSaveProfile = { saveLiveProfile() }
+                                )
+                                CliperooTab.CLIP -> ClipScreen(
+                                    state = state,
+                                    socialStatus = socialStatus,
+                                    controller = controller,
+                                    hasUnsavedLiveChanges = isLiveSocial && hasUnsavedLiveChanges,
+                                    onSaveProfile = { saveLiveProfile() },
+                                    onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) }
+                                )
+                                CliperooTab.ARCHIVE -> ArchiveScreen(
+                                    state = state,
+                                    socialMode = controller.social.mode,
+                                    socialStatus = socialStatus,
+                                    onSignIn = ::signInAndLoadArchive,
+                                    onRefreshArchive = {
+                                        scope.launch {
+                                            if (!controller.session.state.value.signedIn) {
+                                                controller.session.signIn()
+                                            }
+                                            if (controller.session.state.value.signedIn) {
+                                                controller.session.refreshArchive()
+                                            }
                                         }
-                                        if (controller.session.state.value.signedIn) {
-                                            controller.session.refreshArchive()
-                                        }
-                                    }
-                                },
-                                onOpenClip = { requestTabChange(CliperooTab.CLIP) }
-                            )
-                            CliperooTab.APPS -> AppsScreen(
-                                state = state,
-                                controller = controller
-                            )
+                                    },
+                                    onOpenClip = { requestTabChange(CliperooTab.CLIP) }
+                                )
+                                CliperooTab.APPS -> AppsScreen(
+                                    onPrivacy = { showOnboarding = true },
+                                    state = state,
+                                    controller = controller
+                                )
+                            }
                         }
                     }
                 }

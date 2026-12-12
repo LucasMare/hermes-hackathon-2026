@@ -1,0 +1,91 @@
+# Cliperoo handoff · 12 December 2026
+
+**Resume at checkpoint 5, physical-device acceptance.** The product polish and NFC client are implemented. The final client code is committed at `9e30327` on `feat/product-polish-nfc`. This checkpoint is suitable for device testing. Two-phone acceptance and production compatibility are still open.
+
+## Git and build artifact
+
+The development branch starts at the published post-integration application, `5e20c33`. The local backup is `backup/pre-product-polish-5e20c33`. The draft PR targets `feat/cliperoo-post-integration`. Main remains at `19d55d8`. [Development PR #3](https://github.com/LucasMare/hermes-hackathon-2026/pull/3)
+
+| Commit | Checkpoint |
+|---|---|
+| `458f19b` | Three primary destinations, stationery theme and Paper-centered home |
+| `70cdce0` | One-time privacy explanation and contextual Settings |
+| `e7990be` | Visual finish in frozen snapshots and Archive folders |
+| `bfe2d9b` | NFC host and reader, QR/code fallback, peer preview and filing animation |
+| `9e30327` | Consistent Paper proportions, softer folds, NFC lifecycle and regression coverage |
+
+The configured LIVE/LIVE debug APK is **/home/green/CTF/The Project/hermes-hackathon-2026/app/build/outputs/apk/debug/app-debug.apk**. APK Signature Scheme v2 verified. SHA-256 `2479a56c73c3305946c4bc3f3258fd1d93f61aa1d8da57c21e75e19687709851`. The APK and the local Firebase Android configuration are ignored by Git. Copy the APK before building another mode at the same path.
+
+## Completed functionality
+
+- My Paper, Let’s CLIP and Archive are the primary destinations. My Paper opens editing and Settings. The editor retains textures, bundled stickers, custom images and signature seals. Settings contains app selection, Usage Access, reminders, quiet hours and debug tools. The redesign uses warm paper, ink, muted sage, serif titles and restrained sheet shadows.
+- A versioned local preference shows the privacy explanation once to new and existing installations. Camera and notification requests remain contextual. The gallery picker grants scoped image access. Onboarding does not replace account or Paper data.
+- The optional snapshot field `finish` accepts `SMOOTH`, `FOLDED`, `CREASED` or `RUMPLED`. Create and join freeze that template with each Paper. Both users must approve the frozen pair. Legacy snapshots without a finish render as a clean sheet. Account profiles and snapshots exclude raw behavioral state. The Archive groups by stable participant ID, orders memories newest first and provides both historical sheets.
+- In LIVE social mode a resumed host with HCE exposes a short-lived invitation using the private non-payment AID `F0434C495045524F`. The joining phone uses foreground NFC-A reader mode and ISO-DEP. The token response contains a protocol version, the invitation code and status bytes. Pausing, leaving the host screen, a successful join or expiry stops disclosure. Firebase remains responsible for authorization, both confirmations and atomic completion. QR and formatted manual codes reach the same lifecycle. DEMO stays explicitly local.
+- The previous monitoring engine, notification channel, WorkManager policy, quiet hours, photo limits and Firestore participant checks remain in use. No new application blocking or time budgets were added. Dependencies stayed pinned.
+
+## Verification at shutdown
+
+| Check | Result and scope |
+|---|---|
+| LIVE and DEMO APK builds and unit tests | Both `assembleDebug testDebugUnitTest` commands passed with matching usage/social overrides. 68 tests per mode. Final LIVE XML records zero failures, errors or skips. |
+| Firestore emulator | 10 tests passed. Covered visual field bounds, denied raw fields, participant-only reads, atomic consent, snapshot immutability, full photo payloads, expiry, duplicate joins and replay. |
+| Android 14 Robolectric | Both harness builds passed. Exercised onboarding, editor, custom seal persistence, process-style relaunch, folders, permission denial/posting, simulated reader start/stop, host pause/resume, APDU service response and a two-party flow against an in-memory backend. Forced LIVE with missing configuration showed an error. |
+| Android lint | Zero errors, eight warnings in an isolated JDK 17 source copy. Warnings cover pinned dependency versions, a Compose modifier parameter and Android backup configuration. |
+| Physical hardware | One Samsung SM-G996B appeared in ADB at the final check. The new APK was not installed or exercised on it before shutdown. Physical results recorded for the previous APK do not establish acceptance of this one. |
+
+Ten [Android simulation screenshots](screenshots/product-polish/) are saved alongside this report. NFC screens use simulated hardware and identities. Studio uses a bundled image fixture. They are separate from physical-device evidence.
+
+## Production blocker
+
+A read-only check of `hermes-hackathon-3ad7a` found deployed ruleset `df5a47d0-4006-409d-ab69-80687469c769`. It rejects the new snapshot finish and the preceding branch’s custom photo fields. The deployed indexes also lack the five photo-field exemptions. **New LIVE invitations from this APK are expected to fail on production, including through QR or manual entry.** A failed request never creates a demo event. Existing compatible documents remain readable. Use matching client versions for acceptance because an older client can omit the finish when finalizing the event.
+
+The owner explicitly chose to keep production unchanged. No deployment, billing change or main merge was performed. Use an isolated compatible test backend for social verification or wait for fresh deployment approval. The production-targeted APK points to the production project. Never clear a tester’s existing anonymous account to switch environments.
+
+## Physical acceptance
+
+1. On resume, run `git fetch origin`, `git status --short --branch` and `git rev-parse HEAD origin/feat/product-polish-nfc`. Confirm the working tree is on the development branch and inspect new remote changes before editing.
+2. Check the saved APK hash. To rebuild, use `./gradlew assembleDebug testDebugUnitTest -Pcliperoo.usage=LIVE -Pcliperoo.social=LIVE` with the full JDK and SDK settings in [MVP verification](MVP_VERIFICATION.md). To repeat the Android simulation, use JDK 17, set `ANDROID_HOME`, and run `bash scripts/android-smoke/run.sh`.
+3. Connect two unlocked, USB-debugging-authorized NFC phones and check `adb devices -l`. Once a compatible backend is available, install the matching test build in place on both with `adb -s SERIAL install -r APK_PATH`. Verify existing identity, Paper and a legacy memory after restart.
+4. Verify permission explanation once, optional denial, Usage Access and selected-app recovery. Post a developer notification, inspect it outside the app, tap it and observe a real eligible background episode. Verify cooldown, quiet hours and foreground suppression.
+5. On A host and on B join by NFC. Verify pause/lock interrupts sharing, unsupported or disabled NFC offers QR/code, and interrupted contact can retry. Repeat with QR and manual entry. Test cancellation, timeout and reconnect. Record phone models, Android versions and actual results.
+6. Inspect different frozen Papers and custom seals on the two phones. Confirm separately. Check one event and both sheets in each Archive after restart. Edit the live Paper and delete the gallery source, then verify the archived copies again. Check larger text and a smaller display.
+7. Update this report and the draft PR with device evidence and any bugs. Merge into main and production deployment each require separate human approval.
+
+## Modified files
+
+The following source, test and configuration files changed between the preserved baseline and the final tested code. This handoff also updates `AGENTS.md`, `docs/ACCEPTANCE.md`, `docs/CONTRACTS.md`, `docs/DECISIONS.md` and adds `docs/HANDOFF.md` and the ten screenshot PNGs.
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/java/com/cliperoo/app/core/AppController.kt`
+- `app/src/main/java/com/cliperoo/app/core/Contracts.kt`
+- `app/src/main/java/com/cliperoo/app/core/Models.kt`
+- `app/src/main/java/com/cliperoo/app/core/SocialSession.kt`
+- `app/src/main/java/com/cliperoo/app/data/DemoSocial.kt`
+- `app/src/main/java/com/cliperoo/app/data/FirebaseSocialGateway.kt`
+- `app/src/main/java/com/cliperoo/app/data/FirestoreSocialBackend.kt`
+- `app/src/main/java/com/cliperoo/app/data/LocalJsonStore.kt`
+- `app/src/main/java/com/cliperoo/app/data/SocialModels.kt`
+- `app/src/main/java/com/cliperoo/app/nfc/ClipApdu.kt`
+- `app/src/main/java/com/cliperoo/app/nfc/ClipHostService.kt`
+- `app/src/main/java/com/cliperoo/app/nfc/NfcSession.kt`
+- `app/src/main/java/com/cliperoo/app/ui/CliperooApp.kt`
+- `app/src/main/java/com/cliperoo/app/ui/components/ClipperCompanion.kt`
+- `app/src/main/java/com/cliperoo/app/ui/components/PaperCanvas.kt`
+- `app/src/main/java/com/cliperoo/app/ui/screens/AppsScreen.kt`
+- `app/src/main/java/com/cliperoo/app/ui/screens/ArchiveScreen.kt`
+- `app/src/main/java/com/cliperoo/app/ui/screens/ClipScreen.kt`
+- `app/src/main/java/com/cliperoo/app/ui/screens/ClipperAlertSettings.kt`
+- `app/src/main/java/com/cliperoo/app/ui/screens/HomeScreen.kt`
+- `app/src/main/java/com/cliperoo/app/ui/screens/OnboardingScreen.kt`
+- `app/src/main/java/com/cliperoo/app/ui/screens/PaperEditorScreen.kt`
+- `app/src/main/java/com/cliperoo/app/ui/screens/StickerStudio.kt`
+- `app/src/main/java/com/cliperoo/app/ui/theme/CliperooTheme.kt`
+- `app/src/main/res/values/nfc_strings.xml`
+- `app/src/main/res/xml/clip_invitation_service.xml`
+- `app/src/test/java/com/cliperoo/app/core/FinalIntegrationTest.kt`
+- `app/src/test/java/com/cliperoo/app/core/IntegrationTest.kt`
+- `app/src/test/java/com/cliperoo/app/data/FirebaseSocialGatewayTest.kt`
+- `app/src/test/java/com/cliperoo/app/nfc/ClipApduTest.kt`
+- `firebase-tests/firestore.rules.test.mjs`
+- `firestore.rules`
+- `scripts/android-smoke/SmokeTest.kt`

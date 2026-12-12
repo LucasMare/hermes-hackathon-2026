@@ -21,7 +21,7 @@ class FinalIntegrationTest {
         app.signature("book")
         app.toggleApp("selected.package")
         app.simulate(45)
-        val before = app.state.value.profile.snapshot()
+        val before = app.state.value.profile.snapshot(PaperFinish.FOLDED)
         app.demoClip()
         app.toggleSticker("moon")
         app.signature("cat")
@@ -31,6 +31,17 @@ class FinalIntegrationTest {
         assertEquals(DemoSocial.friend.snapshot(), restored.archive.single().other)
         assertEquals(setOf("selected.package"), restored.selectedApps)
         assertEquals(45, restored.wellbeing.strain)
+    }
+
+    @Test fun legacyArchiveHasNoVisualDescriptorAndRemainsReadable() {
+        val raw = """{"profile":{"id":"a","name":"A","signature":"cat","paper":{"style":"cream","stickers":[]}},
+          "apps":[],"archive":[{"id":"old","time":1,
+          "own":{"id":"a","name":"A","signature":"cat","paper":{"style":"cream","stickers":[]}},
+          "other":{"id":"b","name":"B","signature":"star","paper":{"style":"sage","stickers":[]}}}]}"""
+        val memory = LocalStateJson.decode(raw).archive.single()
+        assertNull(memory.other.finish)
+        assertEquals("sage", memory.other.paper.style)
+        assertEquals("b", memory.other.userId)
     }
 
     @Test fun usageCheckpointRoundTripKeepsCursorAndFractionalRecovery() {

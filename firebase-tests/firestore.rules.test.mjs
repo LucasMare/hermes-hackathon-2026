@@ -132,6 +132,8 @@ test('full two-party CLIP succeeds atomically and keeps archive private and immu
 
   const aliceSnap = snapshot('alice', 'Alice', 'moon', 'cream');
   const bobSnap = snapshot('bob', 'Bob', 'cat', 'sage');
+  aliceSnap.finish = 'CREASED';
+  bobSnap.finish = 'RUMPLED';
   bobSnap.paper.stickers = Array.from({ length: 8 }, () => ({ ...bobSnap.paper.stickers[0] }));
 
   aliceSnap.paper.stickers = Array.from({ length: 8 }, () => ({ ...aliceSnap.paper.stickers[0] }));
@@ -399,4 +401,21 @@ test('a started host listener sees the guest and cancellation without a manual r
     clearTimeout(timeout);
     unsubscribe?.();
   }
+});
+
+test('visual finish is bounded, immutable, and independent of transport', async () => {
+  const code = 'ABCDEFGHJKMNPQ23';
+  const db = testEnv.authenticatedContext('alice').firestore();
+  const ref = doc(db, 'clipInvitations', code);
+  const own = snapshot('alice', 'Alice', 'moon');
+  for (const extra of [{finish: 92}, {finish: 'TIRED'}, {strain: 42}, {selectedApps: []}]) {
+    await assertFails(setDoc(ref, openInviteDoc(code, 'alice', {...own, ...extra})));
+  }
+  await assertSucceeds(setDoc(ref, openInviteDoc(code, 'alice', {...own, finish: 'FOLDED'})));
+  await assertFails(updateDoc(ref, {'creatorSnapshot.finish': 'SMOOTH'}));
+  const guest = doc(testEnv.authenticatedContext('bob').firestore(), 'clipInvitations', code);
+  const join = {joinerUid: 'bob', joinerSnapshot: snapshot('bob', 'Bob', 'cat'),
+    participantUids: arrayUnion('bob'), status: 'JOINED'};
+  await assertSucceeds(updateDoc(guest, join));
+  await assertFails(updateDoc(guest, join));
 });

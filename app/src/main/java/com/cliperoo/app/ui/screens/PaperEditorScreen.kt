@@ -453,29 +453,10 @@ private fun SectionCard(
     subtitle: String,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = CliperooColors.DeskSurfaceElevated,
-        border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CliperooColors.ForestInk
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CliperooColors.MutedInk
-                )
-            }
-            content()
-        }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.material3.HorizontalDivider(color = CliperooColors.DeskBorder)
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = CliperooColors.MutedInk)
+        content()
     }
 }

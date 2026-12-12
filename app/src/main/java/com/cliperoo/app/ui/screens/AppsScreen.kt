@@ -1,26 +1,18 @@
 package com.cliperoo.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.AppController
@@ -29,18 +21,18 @@ import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.appOptions
 import com.cliperoo.app.core.AppOption
 import com.cliperoo.app.wellbeing.AndroidWellbeingGateway
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import com.cliperoo.app.ui.components.UsageAccessUnavailableCard
-import com.cliperoo.app.ui.theme.CliperooColors
 
 @Composable
 fun AppsScreen(
     state: LocalState,
     controller: AppController,
+    onPrivacy: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val gateway = controller.wellbeing as? AndroidWellbeingGateway
@@ -52,130 +44,42 @@ fun AppsScreen(
                 .map { AppOption(it.packageName, if (it.isInstalled) it.displayName else "${it.displayName} (unavailable)") }
         }
     }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Which apps do you get lost in?",
-                style = MaterialTheme.typography.headlineSmall,
-                color = CliperooColors.ForestInk
-            )
-            Text(
-                text = "Select the feeds or apps you want Clipper to keep a gentle eye on.",
-                style = MaterialTheme.typography.bodySmall,
-                color = CliperooColors.MutedInk
-            )
-        }
-
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var accessError by remember { mutableStateOf(false) }
+    var chooseApps by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Settings", style = MaterialTheme.typography.headlineLarge)
+        androidx.compose.material3.TextButton(onClick = onPrivacy) { Text("Permissions & privacy") }
         ClipperAlertSettings(controller.wellbeing.mode == Mode.LIVE)
-        // Explicit no-limits reassurance
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = CliperooColors.SageSoft.copy(alpha = 0.65f),
-            border = BorderStroke(1.dp, CliperooColors.SagePrimary.copy(alpha = 0.28f))
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "No timers. No daily limits. No lockouts.",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CliperooColors.SageDeep
-                )
-                Text(
-                    text = "Cliperoo never locks your apps or counts down minutes. Prolonged or repeated visits softly crease your paper, and stepping away lets it recover naturally.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CliperooColors.ForestInk
-                )
+        androidx.compose.material3.HorizontalDivider()
+        Text("Selected applications", style = MaterialTheme.typography.titleLarge)
+        Text("Only the apps you choose can crease your Paper.", style = MaterialTheme.typography.bodyMedium)
+        if (gateway != null) {
+            androidx.compose.material3.TextButton(onClick = {
+                accessError = runCatching { context.startActivity(gateway.createUsageAccessSettingsIntent()) }.isFailure
+            }) { Text("Manage Usage Access") }
+            if (accessError) Text("Open Android Settings and search for Usage Access.")
+            if (!state.wellbeing.available) {
+                val diagnostics by gateway.latestSnapshot.collectAsStateWithLifecycle()
+                Text(diagnostics.explanation, style = MaterialTheme.typography.bodyMedium)
+            }
+            androidx.compose.material3.TextButton(onClick = controller::refresh) { Text("Check habits now") }
+        } else {
+            Row {
+                androidx.compose.material3.TextButton(onClick = { controller.simulate(30) }) { Text("Simulate use") }
+                androidx.compose.material3.TextButton(onClick = { controller.simulate(-25) }) { Text("Simulate recovery") }
             }
         }
-
-        // Live permission / availability notice (never silently fakes available)
-        if (controller.wellbeing.mode == Mode.LIVE && !state.wellbeing.available) {
-            UsageAccessUnavailableCard(controller)
-        } else if (controller.wellbeing.mode == Mode.DEMO) {
-            Text(
-                text = "DEMO • Selection is saved locally. Use the Home demo controls to test creases and recovery.",
-                style = MaterialTheme.typography.labelSmall,
-                color = CliperooColors.Terracotta
-            )
+        androidx.compose.material3.OutlinedButton(onClick = { chooseApps = !chooseApps }) {
+            Text(if (chooseApps) "Close app selection" else "Choose apps (${state.selectedApps.size} selected)")
         }
-
-        Text(
-            text = "${state.selectedApps.size} of ${options.size} apps selected",
-            style = MaterialTheme.typography.labelLarge,
-            color = CliperooColors.MutedInk
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            options.forEach { app ->
-                val checked = app.id in state.selectedApps
-                val monogramBg = when (app.name) {
-                    "Instagram" -> Color(0xFFF3DDD6)
-                    "TikTok" -> Color(0xFFE3E7EC)
-                    "Facebook" -> Color(0xFFDCE5F2)
-                    "YouTube" -> Color(0xFFF4D9D8)
-                    else -> Color(0xFFF2E2D0)
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 64.dp)
-                        .clickable(role = Role.Checkbox) { controller.toggleApp(app.id) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (checked) CliperooColors.DeskSurfaceElevated else CliperooColors.DeskSurface,
-                    border = BorderStroke(
-                        width = if (checked) 1.8.dp else 1.dp,
-                        color = if (checked) CliperooColors.SagePrimary else CliperooColors.DeskBorder
-                    ),
-                    shadowElevation = if (checked) 2.dp else 0.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Surface(
-                            modifier = Modifier.size(40.dp),
-                            shape = CircleShape,
-                            color = monogramBg,
-                            border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = app.name.take(1),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = CliperooColors.ForestInk
-                                )
-                            }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = app.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = CliperooColors.ForestInk
-                            )
-                            Text(
-                                text = if (checked) "Observed gently • no time cap" else "Not tracked",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (checked) CliperooColors.SagePrimary else CliperooColors.MutedInk
-                            )
-                        }
-                        Checkbox(
-                            checked = checked,
-                            onCheckedChange = null,
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = CliperooColors.SagePrimary,
-                                uncheckedColor = CliperooColors.MutedInk
-                            )
-                        )
-                    }
-                }
+        if (chooseApps) options.forEach { app ->
+            val selected = app.id in state.selectedApps
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clickable(role = Role.Checkbox) { controller.toggleApp(app.id) },
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(app.name, Modifier.weight(1f))
+                Checkbox(selected, onCheckedChange = null)
             }
         }
     }

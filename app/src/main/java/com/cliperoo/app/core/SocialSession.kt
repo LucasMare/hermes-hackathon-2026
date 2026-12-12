@@ -70,8 +70,8 @@ class SocialSession internal constructor(
 
     suspend fun create() = runAction("Invitation creation failed.") {
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
-        val profile = local.value.profile
-        val invite = withContext(Dispatchers.IO) { createInvitation(profile) }
+        val current = local.value
+        val invite = withContext(Dispatchers.IO) { createInvitation(current.profile, PaperFinish.from(current.wellbeing)) }
         check(invite.code.isNotBlank())
         status.value = status.value.copy(code = invite.code, preview = null)
     }
@@ -79,9 +79,13 @@ class SocialSession internal constructor(
     suspend fun join(code: String) = runAction("Could not join this invitation.") {
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         require(code.isNotBlank())
-        val profile = local.value.profile
-        withContext(Dispatchers.IO) { joinInvitation(code, profile) }
+        val current = local.value
+        withContext(Dispatchers.IO) { joinInvitation(code, current.profile, PaperFinish.from(current.wellbeing)) }
         status.value = status.value.copy(code = code, preview = null)
+    }
+
+    fun leaveCompleted() {
+        if (status.value.completed) status.value = SocialStatus(signedIn = status.value.signedIn)
     }
 
     suspend fun cancel() = runAction("Could not cancel this invitation.") {

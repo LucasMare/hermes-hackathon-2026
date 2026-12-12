@@ -62,7 +62,9 @@ internal fun ClipperAlertSettings(live: Boolean) {
                     .onFailure { feedback = "Open Android Settings → Apps → Cliperoo → Notifications." }
             }) { Text("Allow notifications in settings") }
         }
-        if (BuildConfig.DEBUG) OutlinedButton(onClick = {
+        var developer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        if (BuildConfig.DEBUG) TextButton(onClick = { developer = !developer }) { Text("Developer tools") }
+        if (BuildConfig.DEBUG && developer) OutlinedButton(onClick = {
             feedback = if (notifier.test()) "Test posted. Check the notification shade."
                 else "Test blocked. Check permission and the Clipper channel."
         }) { Text("Developer • Test notification") }

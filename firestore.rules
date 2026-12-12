@@ -62,7 +62,8 @@ service cloud.firestore {
 
     function isValidSnapshot(snap, expectedUid) {
       return snap is map
-        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper'])
+        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper', 'finish'])
+        && snap.get('finish', 'SMOOTH') in ['SMOOTH', 'FOLDED', 'CREASED', 'RUMPLED']
         && snap.keys().hasAll(['userId', 'name', 'signature', 'paper'])
         && snap.userId == expectedUid
         && snap.name is string

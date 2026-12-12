@@ -4,6 +4,7 @@ import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PhotoSticker
 import com.cliperoo.app.core.StickerImage
 import com.google.firebase.firestore.Blob
+import com.cliperoo.app.core.PaperFinish
 import com.cliperoo.app.core.PaperSnapshot
 import com.cliperoo.app.core.Profile
 import com.cliperoo.app.core.Sticker
@@ -502,7 +503,8 @@ class FirestoreSocialBackend(
         val name = (map[FirestoreFields.NAME] as? String).orEmpty()
         val signature = (map[FirestoreFields.SIGNATURE] as? String) ?: "moon"
         val paperMap = map[FirestoreFields.PAPER] as? Map<String, Any?> ?: emptyMap()
-        return PaperSnapshot(userId = userId, name = name, signature = signature, paper = parsePaper(paperMap))
+        return PaperSnapshot(userId = userId, name = name, signature = signature, paper = parsePaper(paperMap),
+            finish = PaperFinish.read(map["finish"] as? String))
     }
 
     private fun snapshotToMap(snapshot: PaperSnapshot): Map<String, Any> = hashMapOf(
@@ -510,7 +512,7 @@ class FirestoreSocialBackend(
         FirestoreFields.NAME to snapshot.name,
         FirestoreFields.SIGNATURE to snapshot.signature,
         FirestoreFields.PAPER to paperToMap(snapshot.paper)
-    )
+    ).apply { snapshot.finish?.let { put("finish", it.name) } }
 }
 
 @Suppress("UNCHECKED_CAST")
