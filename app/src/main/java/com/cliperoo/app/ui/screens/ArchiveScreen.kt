@@ -41,7 +41,7 @@ internal fun FrozenPaper(snapshot: PaperSnapshot, height: Int = 330, historical:
 
 @Composable
 fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatus, onSignIn: () -> Unit,
-                  onRefreshArchive: () -> Unit, onOpenClip: () -> Unit, modifier: Modifier = Modifier) {
+                  onRefreshArchive: () -> Unit, onOpenClip: () -> Unit, modifier: Modifier = Modifier, active: Boolean = true) {
     var folder by rememberSaveable(state.profile.id) { mutableStateOf<String?>(null) }
     var search by rememberSaveable(state.profile.id) { mutableStateOf("") }
     var inspected by rememberSaveable(state.profile.id) { mutableStateOf<String?>(null) }
@@ -51,7 +51,7 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
         archiveFolderMatches(it.first().other.name, search)
     }.entries.toList() }
     val events = folders[folder].orEmpty()
-    BackHandler(folder != null && inspected == null) { folder = null }
+    BackHandler(active && folder != null && inspected == null) { folder = null }
     Column(modifier.fillMaxSize().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (folder == null) {
             OutlinedTextField(
@@ -126,7 +126,7 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
             }
         }
     }
-    events.find { it.id == inspected }?.let { event ->
+    events.find { active && it.id == inspected }?.let { event ->
         Dialog(onDismissRequest = { inspected = null }) {
             Surface(color = CliperooColors.DeskBackground) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {

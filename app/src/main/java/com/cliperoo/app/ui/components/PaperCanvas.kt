@@ -35,6 +35,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import com.cliperoo.app.R
+import com.cliperoo.app.ui.theme.drawTexture
+import com.cliperoo.app.ui.theme.materialTexture
+import com.cliperoo.app.ui.theme.paperTextureMix
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -95,12 +100,17 @@ fun PaperSheet(
     onStickerTransform: ((Sticker) -> Unit)? = null,
     height: Dp = 300.dp,
     modifier: Modifier = Modifier,
-    finish: com.cliperoo.app.core.PaperFinish = com.cliperoo.app.core.PaperFinish.from(wellbeing),
+    finish: PaperFinish? = null,
     clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC,
     onClipperTap: (() -> Unit)? = null,
     notebook: Boolean = false,
 ) {
-    val targetStrain = finish.crease * 100f
+    val targetStrain = finish?.let { it.crease * 100f }
+        ?: if (wellbeing.available) wellbeing.strain.toFloat() else 0f
+    val lighting = listOf(
+        materialTexture(R.drawable.texture_paper_clean), materialTexture(R.drawable.texture_paper_restless),
+        materialTexture(R.drawable.texture_paper_frustrated), materialTexture(R.drawable.texture_paper_exhausted)
+    )
     val animatedStrain by animateFloatAsState(
         targetValue = targetStrain,
         animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
@@ -193,8 +203,15 @@ fun PaperSheet(
                 Canvas(Modifier.fillMaxSize()) {
                     val texture: DrawScope.() -> Unit = {
                         drawPaperPattern(paper, weatheredBg)
+                        val (stage, ratio) = paperTextureMix(strainFraction)
+                        val lower = lighting[stage]
+                        val upper = lighting[stage + 1]
+                        if (lower != null && upper != null) {
+                            val strength = .19f + strainFraction * .72f
+                            drawTexture(lower, strength * (1f - ratio), BlendMode.Multiply)
+                            drawTexture(upper, strength * ratio, BlendMode.Multiply)
+                        } else if (strainFraction > .04f) drawPaperCreases(strainFraction)
                         drawPaperTextureAndFrame(weatheredEdge, strainFraction, compact)
-                        if (strainFraction > 0.04f) drawPaperCreases(strainFraction)
                     }
                     if (notebook) {
                         val margin = 14.dp.toPx()
@@ -281,7 +298,7 @@ fun PaperSheet(
             Box(Modifier.align(Alignment.TopEnd).offset(y = if (compact) (-7).dp else (-16).dp)
                 .padding(end = if (compact) 10.dp else 19.dp)) {
                 ClipperMascot(
-                    mood = finish.expression,
+                    mood = finish?.expression ?: wellbeing.mood,
                     available = wellbeing.available,
                     size = clipperSize,
                     showAura = false,

@@ -222,10 +222,18 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                     }
                 }
             ) { padding ->
-                val notebook = activeTab == CliperooTab.HOME
-                val cabinet = activeTab == CliperooTab.ARCHIVE
                 Box(Modifier.fillMaxSize().woodDesk().padding(padding),
                     contentAlignment = Alignment.TopCenter) {
+                    RoomCamera(activeTab, view = { scene ->
+                        when (scene) {
+                            CliperooTab.HOME -> RoomView.DESK
+                            CliperooTab.ARCHIVE -> RoomView.CABINET
+                            CliperooTab.CLIP -> RoomView.MEETING
+                            else -> RoomView.PANEL
+                        }
+                    }) { scene, active ->
+                    val notebook = scene == CliperooTab.HOME
+                    val cabinet = scene == CliperooTab.ARCHIVE
                     if (notebook) {
                         HomeScreen(state, draft, socialStatus, controller, onSignIn = ::signInAndLoadArchive,
                             onSave = { savePaper { controller.discardPaperEdit() } },
@@ -248,7 +256,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     if (controller.session.state.value.signedIn) controller.session.refreshArchive()
                                 }
                             },
-                            onOpenClip = { requestTabChange(CliperooTab.CLIP) }
+                            onOpenClip = { requestTabChange(CliperooTab.CLIP) },
+                            active = active
                         )
                     } else Column(
                         modifier = Modifier
@@ -256,11 +265,11 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                             .fillMaxSize()
                             .padding(horizontal = 15.dp, vertical = 13.dp)
                             .stationeryPanel()
-                            .verticalScroll(key(activeTab) { rememberScrollState() })
+                            .verticalScroll(key(scene) { rememberScrollState() })
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        if (activeTab == CliperooTab.APPS) Row(
+                        if (scene == CliperooTab.APPS) Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -269,7 +278,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                             TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
                         }
 
-                        if (activeTab == CliperooTab.APPS || controller.wellbeing.mode == Mode.DEMO || !isLiveSocial) {
+                        if (scene == CliperooTab.APPS || controller.wellbeing.mode == Mode.DEMO || !isLiveSocial) {
                             Text(
                                 listOf(
                                     if (controller.wellbeing.mode == Mode.DEMO) "Demo habits" else "Live habits",
@@ -279,8 +288,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                             )
                         }
 
-                        key(activeTab) {
-                            val tab = activeTab
+                        key(scene) {
+                            val tab = scene
                             when (tab) {
                                 CliperooTab.HOME -> Unit
                                 CliperooTab.CLIP -> ClipScreen(
@@ -288,7 +297,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     socialStatus = socialStatus,
                                     controller = controller,
                                     onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) },
-                                    onClose = { requestTabChange(clipReturn) }
+                                    onClose = { requestTabChange(clipReturn) },
+                                    active = active
                                 )
                                 CliperooTab.ARCHIVE -> Unit
                                 CliperooTab.DEVELOPER -> DeveloperTools(controller) { requestTabChange(CliperooTab.APPS) }
@@ -300,6 +310,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
