@@ -18,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -153,11 +155,24 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                 if (openHome > 0) requestTabChange(CliperooTab.HOME)
             }
 
+            val clipFeedback = remember { SnackbarHostState() }
+            LaunchedEffect(activeTab, lifecycle, controller) {
+                if (activeTab != CliperooTab.CLIP) return@LaunchedEffect
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    controller.session.invitationCancellation.collect { code ->
+                        if (code != null && controller.session.consumeInvitationCancellation(code)) {
+                            clipFeedback.showSnackbar("Invitation canceled.")
+                        }
+                    }
+                }
+            }
+
             BackHandler(enabled = activeTab != CliperooTab.HOME) {
                 requestTabChange(if (activeTab == CliperooTab.DEVELOPER) CliperooTab.APPS else CliperooTab.HOME)
             }
             Scaffold(
                 containerColor = CliperooColors.DeskBackground,
+                snackbarHost = { if (activeTab == CliperooTab.CLIP) SnackbarHost(clipFeedback) },
                 bottomBar = {
                     Column {
                         HorizontalDivider(color = CliperooColors.DeskBorder, thickness = 1.dp)

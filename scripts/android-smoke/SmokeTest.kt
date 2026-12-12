@@ -128,6 +128,24 @@ class SmokeTest {
         screenshot("degraded-paper")
         click("Let’s CLIP")
         ui.waitUntil(5000) { ui.onAllNodesWithText("Host invitation").fetchSemanticsNodes().isNotEmpty() }
+        org.robolectric.Shadows.shadowOf(ui.activity.application).grantPermissions(
+            android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
+        val adapter = app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
+        org.robolectric.Shadows.shadowOf(adapter).setState(android.bluetooth.BluetoothAdapter.STATE_OFF)
+        click("Join by Bluetooth")
+        ui.onNodeWithText("Turn on Bluetooth and try again.").assertExists()
+        ui.onNodeWithText("Stop Bluetooth").assertDoesNotExist()
+        click("Host invitation")
+        ui.waitUntil(5000) { host.session.state.value.preview != null }
+        click("Cancel invitation")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Invitation canceled.").fetchSemanticsNodes().isNotEmpty() }
+        click("My Paper")
+        ui.onNodeWithText("Invitation canceled.").assertDoesNotExist()
+        click("Archive")
+        ui.onNodeWithText("Invitation canceled.").assertDoesNotExist()
+        click("Let’s CLIP")
+        ui.onNodeWithText("Invitation canceled.").assertDoesNotExist()
+        ui.onNodeWithText("Host invitation").assertExists()
         screenshot("nfc-roles")
         click("Join by NFC")
         check(radio.isInReaderMode)

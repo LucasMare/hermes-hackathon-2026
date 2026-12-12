@@ -28,6 +28,11 @@ class SocialSession internal constructor(
     private val status = MutableStateFlow(SocialStatus())
     val state = status.asStateFlow()
 
+    private val cancellation = MutableStateFlow<String?>(null)
+    val invitationCancellation = cancellation.asStateFlow()
+
+    fun consumeInvitationCancellation(code: String): Boolean = cancellation.compareAndSet(code, null)
+
     private suspend fun runAction(
         failure: String,
         needsAuth: Boolean = true,
@@ -87,6 +92,7 @@ class SocialSession internal constructor(
                 val live = this as ObservableConsentGateway
                 withContext(Dispatchers.IO) { live.cancelInvitation(active, previous.profile) }
             }
+            cancellation.value = null
             status.value = SocialStatus(loading = true)
             publish(local.value.copy(profile = Profile(), archive = emptyList()))
             try {
@@ -131,6 +137,7 @@ class SocialSession internal constructor(
     }
 
     suspend fun create() = runAction("Invitation creation failed.") {
+        cancellation.value = null
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         val current = local.value
         val invite = withContext(Dispatchers.IO) { createInvitation(current.profile, PaperFinish.from(current.wellbeing)) }
@@ -139,6 +146,7 @@ class SocialSession internal constructor(
     }
 
     suspend fun join(code: String) = runAction("Could not join this invitation.") {
+        cancellation.value = null
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         require(code.isNotBlank())
         val current = local.value
@@ -155,10 +163,16 @@ class SocialSession internal constructor(
         val live = this as ObservableConsentGateway
         val profile = local.value.profile
         withContext(Dispatchers.IO) { live.cancelInvitation(code, profile) }
-        if (status.value.code == code) endInvite("Invitation cancelled.")
+        endCancelledInvite(code)
     }
 
-    private fun endInvite(reason: String) {
+    private fun endCancelledInvite(code: String) {
+        if (status.value.code != code) return
+        endInvite(null)
+        cancellation.value = code
+    }
+
+    private fun endInvite(reason: String?) {
         status.value = status.value.copy(code = null, preview = null, syncing = false,
             completed = false, error = reason)
     }
@@ -228,7 +242,8 @@ class SocialSession internal constructor(
         val other = update.otherSnapshot(uid)
         check(other?.userId != uid)
         if (update.status == InvitationStatus.CANCELLED || update.isExpired()) {
-            endInvite(if (update.status == InvitationStatus.CANCELLED) "Invitation cancelled." else "Invitation expired.")
+            if (update.status == InvitationStatus.CANCELLED) endCancelledInvite(code)
+            else endInvite("Invitation expired.")
             return true
         }
         val preview = ConsentPreview(ClipInvitation(code, update.expiresAtMillis),
