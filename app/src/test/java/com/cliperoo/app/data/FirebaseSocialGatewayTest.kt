@@ -117,8 +117,8 @@ class FirebaseSocialGatewayTest {
         assertEquals(alice.id, bobArchive[0].other.userId)
 
         // Signature exchange gives recipient a copy without removing owner's original
-        assertEquals(setOf("cat"), aliceGateway.loadReceivedStickers(alice))
-        assertEquals(setOf("moon"), bobGateway.loadReceivedStickers(bob))
+        assertEquals(setOf("cat"), receivedStickersFromArchive(aliceGateway.loadArchive(alice)))
+        assertEquals(setOf("moon"), receivedStickersFromArchive(bobGateway.loadArchive(bob)))
         assertEquals("moon", alice.signature)
         assertEquals("cat", bob.signature)
 

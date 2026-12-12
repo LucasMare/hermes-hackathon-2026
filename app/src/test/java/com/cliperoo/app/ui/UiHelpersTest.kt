@@ -13,6 +13,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiHelpersTest {
+    @Test fun archiveSearchMatchesOnlyDisplayedName() {
+        assertEquals(true, com.cliperoo.app.ui.screens.archiveFolderMatches("Ana María", "  MARÍ "))
+        assertEquals(true, com.cliperoo.app.ui.screens.archiveFolderMatches("", "friend"))
+        assertEquals(false, com.cliperoo.app.ui.screens.archiveFolderMatches("Ana", "firebase-user-id"))
+        assertEquals(true, com.cliperoo.app.ui.screens.archiveFolderMatches("Ana", ""))
+    }
+
     @Test
     fun unavailableWellbeingDoesNotShowStrainLabelOrShame() {
         val unavailable = WellbeingState(strain = 85, available = false)
@@ -36,7 +43,7 @@ class UiHelpersTest {
             assertTrue(stickerLabel(id).isNotBlank())
             assertTrue(stickerShortName(id).isNotBlank())
         }
-        assertEquals("Warm Cream", paperStyleLabel("cream"))
+        assertEquals("Classic", paperStyleLabel("cream"))
         assertEquals("Pressed Sage", paperStyleLabel("sage"))
         assertEquals("Dusty Rose", paperStyleLabel("rose"))
     }

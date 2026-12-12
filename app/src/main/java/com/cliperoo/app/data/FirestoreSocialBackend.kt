@@ -1,5 +1,7 @@
 package com.cliperoo.app.data
 
+import com.cliperoo.app.core.StickerGift
+import com.cliperoo.app.core.validPaperColor
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PhotoSticker
 import com.cliperoo.app.core.StickerImage
@@ -65,7 +67,8 @@ class FirestoreSocialBackend(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val networkTimeoutMs: Long = SocialConstants.DEFAULT_NETWORK_TIMEOUT_MS,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val allowAnonymousBootstrap: () -> Boolean = { true }
 ) : SocialBackend {
 
     override suspend fun currentUid(): String? = auth.currentUser?.uid
@@ -75,6 +78,7 @@ class FirestoreSocialBackend(
         if (existing != null) {
             return existing.uid
         }
+        if (!allowAnonymousBootstrap()) throw SocialException.NotAuthenticated("Signed out. Use the Account Manager.")
         return runFirebaseCall("Anonymous sign-in failed") {
             val result = auth.signInAnonymously().await()
             result.user?.uid ?: throw SocialException.NotAuthenticated("Anonymous sign-in returned no user.")
@@ -503,8 +507,10 @@ class FirestoreSocialBackend(
         val name = (map[FirestoreFields.NAME] as? String).orEmpty()
         val signature = (map[FirestoreFields.SIGNATURE] as? String) ?: "moon"
         val paperMap = map[FirestoreFields.PAPER] as? Map<String, Any?> ?: emptyMap()
+        val giftMap = map["gift"] as? Map<*, *>
+        val gift = StickerGift.read(giftMap?.get("kind") as? String, (giftMap?.get("index") as? Number)?.toInt())
         return PaperSnapshot(userId = userId, name = name, signature = signature, paper = parsePaper(paperMap),
-            finish = PaperFinish.read(map["finish"] as? String))
+            finish = PaperFinish.read(map["finish"] as? String), gift = gift)
     }
 
     private fun snapshotToMap(snapshot: PaperSnapshot): Map<String, Any> = hashMapOf(
@@ -512,7 +518,10 @@ class FirestoreSocialBackend(
         FirestoreFields.NAME to snapshot.name,
         FirestoreFields.SIGNATURE to snapshot.signature,
         FirestoreFields.PAPER to paperToMap(snapshot.paper)
-    ).apply { snapshot.finish?.let { put("finish", it.name) } }
+    ).apply {
+        snapshot.finish?.let { put("finish", it.name) }
+        snapshot.gift?.let { put("gift", mapOf("kind" to it.kind.name, "index" to it.index)) }
+    }
 }
 
 @Suppress("UNCHECKED_CAST")
@@ -527,7 +536,7 @@ internal fun parsePaper(map: Map<String, Any?>): Paper {
         val x = (stickerMap[FirestoreFields.STICKER_X] as? Number)?.toFloat() ?: 0f
         val y = (stickerMap[FirestoreFields.STICKER_Y] as? Number)?.toFloat() ?: 0f
         val rotation = (stickerMap[FirestoreFields.STICKER_ROTATION] as? Number)?.toFloat() ?: 0f
-        Sticker(id = id, x = x, y = y, rotation = rotation)
+        Sticker(id = id, x = x, y = y, rotation = rotation, scale = (stickerMap["scale"] as? Number)?.toFloat() ?: 1f)
     }
     val rawPhotos = map["photos"] as? List<*> ?: emptyList<Any>()
     require(rawPhotos.size <= PhotoSticker.MAX_COUNT)
@@ -537,7 +546,7 @@ internal fun parsePaper(map: Map<String, Any?>): Paper {
         val image = StickerImage.fromBytes((photo["image"] as Blob).toBytes())
         PhotoSticker(image, number("x"), number("y"), number("scale"), number("rotation"))
     }
-    return Paper(style, stickers, photos)
+    return Paper(style, stickers, photos, (map["baseColor"] as? String).validPaperColor())
 }
 
 internal fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>(
@@ -548,9 +557,10 @@ internal fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>
             FirestoreFields.STICKER_X to sticker.x.toDouble(),
             FirestoreFields.STICKER_Y to sticker.y.toDouble(),
             FirestoreFields.STICKER_ROTATION to sticker.rotation.toDouble()
-        )
+        ).apply { if (sticker.scale != 1f) put("scale", sticker.scale.toDouble()) }
     }
 ).apply {
+    paper.baseColor?.let { put("baseColor", it) }
     if (paper.photos.isNotEmpty()) put("photos", paper.photos.map {
         mapOf("image" to Blob.fromBytes(it.image.bytes()), "x" to it.x.toDouble(),
             "y" to it.y.toDouble(), "rotation" to it.rotation.toDouble(), "scale" to it.scale.toDouble())

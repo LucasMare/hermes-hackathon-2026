@@ -1,5 +1,9 @@
 package com.cliperoo.app.data
 
+import com.cliperoo.app.core.collectedPhoto
+import com.cliperoo.app.core.collectedSticker
+import com.cliperoo.app.core.paperDesigns
+import com.cliperoo.app.core.validPaperColor
 import com.cliperoo.app.core.ClipEvent
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PaperSnapshot
@@ -21,7 +25,7 @@ object SocialConstants {
     const val QR_VERSION: String = "1"
     const val DEFAULT_NETWORK_TIMEOUT_MS: Long = 15_000L
 
-    val VALID_PAPER_STYLES: Set<String> = setOf("cream", "sage", "rose")
+    val VALID_PAPER_STYLES: Set<String> = (paperDesigns + listOf("cream", "sage", "rose")).toSet()
 }
 
 enum class InvitationStatus {
@@ -130,12 +134,12 @@ sealed class SocialException(message: String, cause: Throwable? = null) : Except
  */
 fun receivedStickersFromArchive(archive: List<ClipEvent>): Set<String> =
     archive.mapNotNull { event ->
-        event.other.paper.photoSeal(event.other.signature)?.id ?: event.other.signature.takeIf { it in stickerCatalog }
+        event.other.collectedPhoto()?.id ?: event.other.collectedSticker()
     }.toSet()
 
 internal fun Paper.deepCopy(): Paper = copy(
     photos = photos.toList(),
-    stickers = stickers.map { Sticker(it.id, it.x, it.y, it.rotation) }
+    stickers = stickers.map { it.copy() }
 )
 
 internal fun PaperSnapshot.deepCopy(): PaperSnapshot = copy(
@@ -161,14 +165,14 @@ internal fun Profile.toValidatedCloudProfile(uid: String): Profile {
             id = sticker.id,
             x = sticker.x.coerceIn(0f, 1f),
             y = sticker.y.coerceIn(0f, 1f),
-            rotation = sticker.rotation.coerceIn(-360f, 360f)
+            rotation = sticker.rotation.coerceIn(-360f, 360f), scale = sticker.scale.coerceIn(.5f, 2f)
         )
     }
     return Profile(
         id = uid,
         name = cleanName,
         signature = cleanSignature,
-        paper = Paper(style = cleanStyle, stickers = cleanStickers, photos = paper.photos.toList())
+        paper = Paper(style = cleanStyle, stickers = cleanStickers, photos = paper.photos.toList(), baseColor = paper.baseColor.validPaperColor())
     )
 }
 
@@ -178,12 +182,12 @@ internal fun Profile.toSanitizedInitialProfile(uid: String): Profile {
     val safeStickers = paper.stickers
         .filter { it.id in stickerCatalog }
         .take(SocialConstants.MAX_STICKERS_PER_PAPER)
-        .map { Sticker(it.id, it.x.coerceIn(0f, 1f), it.y.coerceIn(0f, 1f), it.rotation.coerceIn(-360f, 360f)) }
+        .map { it.copy(x = it.x.coerceIn(0f, 1f), y = it.y.coerceIn(0f, 1f), rotation = it.rotation.coerceIn(-360f, 360f), scale = it.scale.coerceIn(.5f, 2f)) }
     return Profile(
         id = uid,
         name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
         signature = safeSignature,
-        paper = Paper(style = safeStyle, stickers = safeStickers, photos = paper.photos.toList())
+        paper = Paper(style = safeStyle, stickers = safeStickers, photos = paper.photos.toList(), baseColor = paper.baseColor.validPaperColor())
     )
 }
 
@@ -192,15 +196,15 @@ internal fun PaperSnapshot.normalizedForComparison(): PaperSnapshot = PaperSnaps
     finish = finish,
     name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
     signature = signature,
-    paper = Paper(
-        style = paper.style,
+    gift = gift,
+    paper = paper.copy(
         photos = paper.photos.toList(),
         stickers = paper.stickers.map {
             Sticker(
                 id = it.id,
                 x = it.x.coerceIn(0f, 1f),
                 y = it.y.coerceIn(0f, 1f),
-                rotation = it.rotation.coerceIn(-360f, 360f)
+                rotation = it.rotation.coerceIn(-360f, 360f), scale = it.scale.coerceIn(.5f, 2f)
             )
         }
     )

@@ -62,7 +62,27 @@ class InvitationObservationTest {
             b.cancel()
             resumed.join()
             assertNull(a.state.value.code)
-            assertTrue(a.state.value.error!!.contains("cancelled"))
+            assertNull(a.state.value.error)
+            assertNull(a.state.value.preview)
+            assertEquals(code, a.invitationCancellation.value)
+            assertEquals(code, b.invitationCancellation.value)
+            assertTrue(a.consumeInvitationCancellation(code))
+            a.observe(code)
+            assertNull(a.invitationCancellation.value)
+            assertFalse(a.consumeInvitationCancellation(code))
+
+            a.create()
+            val next = a.state.value.code!!
+            assertNotEquals(code, next)
+            assertNull(a.invitationCancellation.value)
+            val observing = launch { a.observe(next) }
+            a.state.first { it.preview != null }
+            a.cancel()
+            observing.join()
+            assertEquals(next, a.invitationCancellation.value)
+            assertNull(a.state.value.error)
+            assertTrue(a.consumeInvitationCancellation(next))
+            assertFalse(a.consumeInvitationCancellation(next))
         }
     }
 

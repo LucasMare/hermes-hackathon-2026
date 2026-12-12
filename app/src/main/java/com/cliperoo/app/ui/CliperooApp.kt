@@ -18,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +62,8 @@ private enum class CliperooTab(val label: String) {
     PAPER("Paper"),
     CLIP("Let’s CLIP"),
     ARCHIVE("Archive"),
-    APPS("Settings")
+    APPS("Settings"),
+    DEVELOPER("Developer Tools")
 }
 
 @Composable
@@ -76,6 +79,12 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     val isLiveSocial = controller.social.mode == Mode.LIVE
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val completedClip = if (isLiveSocial && socialStatus.completed) {
+        state.archive.firstOrNull { it.id == socialStatus.code }
+    } else null
+    LaunchedEffect(completedClip?.id) {
+        completedClip?.let { com.cliperoo.app.wellbeing.NotificationResponses.noteRealClip(context, it.createdAt) }
+    }
     val settings = remember { context.getSharedPreferences("cliperoo_ui", android.content.Context.MODE_PRIVATE) }
     val welcomeKey = "privacy_explained_v2"
     var showOnboarding by rememberSaveable {
@@ -86,14 +95,10 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
         showOnboarding = false
     }
     var currentTab by rememberSaveable { mutableStateOf(CliperooTab.HOME.name) }
-    LaunchedEffect(openHome) {
-        if (openHome > 0) {
-            currentTab = CliperooTab.HOME.name
-        }
-    }
-    var hasUnsavedLiveChanges by rememberSaveable { mutableStateOf(false) }
-    var lastLiveSaveConfirmed by remember { mutableStateOf(false) }
-    var pendingLeaveTab by remember { mutableStateOf<CliperooTab?>(null) }
+    val paperDraft by controller.paperDraft.collectAsStateWithLifecycle()
+    val draft = paperDraft?.takeIf { it.id == state.profile.id }
+    val hasUnsavedChanges = draft != null && draft != state.profile
+    var pendingLeaveTab by rememberSaveable { mutableStateOf<CliperooTab?>(null) }
 
     // In live social mode, sign in once per activity session and fetch initial cloud archive
     LaunchedEffect(isLiveSocial, showOnboarding) {
@@ -114,19 +119,9 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
         }
     }
 
-    fun saveLiveProfile(onSaved: (() -> Unit)? = null) {
+    fun savePaper(onSaved: (() -> Unit)? = null) {
         scope.launch {
-            if (!controller.session.state.value.signedIn) {
-                controller.session.signIn()
-            }
-            if (controller.session.state.value.signedIn) {
-                controller.session.saveProfile()
-                if (controller.session.state.value.error == null) {
-                    hasUnsavedLiveChanges = false
-                    lastLiveSaveConfirmed = true
-                    onSaved?.invoke()
-                }
-            }
+            if (controller.savePaperEdit()) onSaved?.invoke()
         }
     }
 
@@ -141,22 +136,43 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
         } else {
             val activeTab = CliperooTab.entries.firstOrNull { it.name == currentTab } ?: CliperooTab.HOME
 
+            fun moveTo(target: CliperooTab) {
+                if (activeTab == CliperooTab.PAPER && target != CliperooTab.PAPER) controller.discardPaperEdit()
+                if (target == CliperooTab.PAPER) controller.beginPaperEdit()
+                currentTab = target.name
+            }
+
             fun requestTabChange(target: CliperooTab) {
-                if (activeTab == CliperooTab.PAPER &&
-                    target != CliperooTab.PAPER &&
-                    isLiveSocial &&
-                    socialStatus.signedIn &&
-                    hasUnsavedLiveChanges
-                ) {
+                if (activeTab == CliperooTab.PAPER && target != CliperooTab.PAPER && hasUnsavedChanges) {
                     pendingLeaveTab = target
-                } else {
-                    currentTab = target.name
+                } else moveTo(target)
+            }
+
+            LaunchedEffect(activeTab, state.profile.id) {
+                if (activeTab == CliperooTab.PAPER) controller.beginPaperEdit()
+            }
+            LaunchedEffect(openHome) {
+                if (openHome > 0) requestTabChange(CliperooTab.HOME)
+            }
+
+            val clipFeedback = remember { SnackbarHostState() }
+            LaunchedEffect(activeTab, lifecycle, controller) {
+                if (activeTab != CliperooTab.CLIP) return@LaunchedEffect
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    controller.session.invitationCancellation.collect { code ->
+                        if (code != null && controller.session.consumeInvitationCancellation(code)) {
+                            clipFeedback.showSnackbar("Invitation canceled.")
+                        }
+                    }
                 }
             }
 
-            BackHandler(enabled = activeTab != CliperooTab.HOME) { requestTabChange(CliperooTab.HOME) }
+            BackHandler(enabled = activeTab != CliperooTab.HOME) {
+                requestTabChange(if (activeTab == CliperooTab.DEVELOPER) CliperooTab.APPS else CliperooTab.HOME)
+            }
             Scaffold(
                 containerColor = CliperooColors.DeskBackground,
+                snackbarHost = { if (activeTab == CliperooTab.CLIP) SnackbarHost(clipFeedback) },
                 bottomBar = {
                     Column {
                         HorizontalDivider(color = CliperooColors.DeskBorder, thickness = 1.dp)
@@ -183,7 +199,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                             CliperooTab.PAPER -> PaperInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.CLIP -> ClipInkIcon(tint = CliperooColors.SageDeep, size = 30.dp, filled = true)
                                             CliperooTab.ARCHIVE -> ArchiveInkIcon(tint = iconTint, filled = selected)
-                                            CliperooTab.APPS -> AppsInkIcon(tint = iconTint, filled = selected)
+                                            CliperooTab.APPS, CliperooTab.DEVELOPER -> AppsInkIcon(tint = iconTint, filled = selected)
                                         }
                                     },
                                     label = {
@@ -240,24 +256,18 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     onOpenPaper = { requestTabChange(CliperooTab.PAPER) }
                                 )
                                 CliperooTab.PAPER -> PaperEditorScreen(
-                                    state = state,
+                                    state = draft?.let { state.copy(profile = it) } ?: state,
                                     socialStatus = socialStatus,
                                     controller = controller,
-                                    hasUnsavedLiveChanges = hasUnsavedLiveChanges,
-                                    lastLiveSaveConfirmed = lastLiveSaveConfirmed,
-                                    onLiveEdited = {
-                                        hasUnsavedLiveChanges = true
-                                        lastLiveSaveConfirmed = false
-                                    },
+                                    draftReady = draft != null,
+                                    hasUnsavedChanges = hasUnsavedChanges,
                                     onSignIn = ::signInAndLoadArchive,
-                                    onSaveProfile = { saveLiveProfile() }
+                                    onSaveProfile = { savePaper() }
                                 )
                                 CliperooTab.CLIP -> ClipScreen(
                                     state = state,
                                     socialStatus = socialStatus,
                                     controller = controller,
-                                    hasUnsavedLiveChanges = isLiveSocial && hasUnsavedLiveChanges,
-                                    onSaveProfile = { saveLiveProfile() },
                                     onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) }
                                 )
                                 CliperooTab.ARCHIVE -> ArchiveScreen(
@@ -277,7 +287,9 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     },
                                     onOpenClip = { requestTabChange(CliperooTab.CLIP) }
                                 )
+                                CliperooTab.DEVELOPER -> DeveloperTools(controller) { requestTabChange(CliperooTab.APPS) }
                                 CliperooTab.APPS -> AppsScreen(
+                                    onDeveloper = { requestTabChange(CliperooTab.DEVELOPER) },
                                     onPrivacy = { showOnboarding = true },
                                     state = state,
                                     controller = controller
@@ -294,7 +306,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                     containerColor = CliperooColors.DeskSurfaceElevated,
                     title = {
                         Text(
-                            text = "Save live paper changes?",
+                            text = "Save Paper changes?",
                             style = MaterialTheme.typography.titleLarge,
                             color = CliperooColors.ForestInk
                         )
@@ -302,7 +314,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Your live profile changes haven't been saved to the cloud yet. Save before switching to ${targetTab.label}?",
+                                text = "Save your draft before returning to ${targetTab.label}?",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = CliperooColors.MutedInk
                             )
@@ -319,13 +331,13 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                         TextButton(
                             enabled = !socialStatus.loading,
                             onClick = {
-                                saveLiveProfile {
+                                savePaper {
                                     pendingLeaveTab = null
-                                    currentTab = targetTab.name
+                                    moveTo(targetTab)
                                 }
                             }
                         ) {
-                            Text("Save & switch", color = CliperooColors.SagePrimary)
+                            Text("Save", color = CliperooColors.SagePrimary)
                         }
                     },
                     dismissButton = {
@@ -334,13 +346,13 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                 enabled = !socialStatus.loading,
                                 onClick = {
                                     pendingLeaveTab = null
-                                    currentTab = targetTab.name
+                                    moveTo(targetTab)
                                 }
                             ) {
-                                Text("Switch without saving", color = CliperooColors.Terracotta)
+                                Text("Don’t save", color = CliperooColors.Terracotta)
                             }
                             TextButton(onClick = { pendingLeaveTab = null }) {
-                                Text("Stay", color = CliperooColors.MutedInk)
+                                Text("Cancel", color = CliperooColors.MutedInk)
                             }
                         }
                     }

@@ -7,13 +7,21 @@ import com.cliperoo.app.data.LocalJsonStore
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
-internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean) {
+data class AlertOptions(
+    val enabled: Boolean,
+    val quietNights: Boolean,
+    val intentionality: Boolean = true,
+    val wellbeing: Boolean = true,
+    val companion: Boolean = true,
+) {
     fun permits(live: Boolean, granted: Boolean, hour: Int) =
         live && enabled && granted && !(quietNights && (hour >= 22 || hour < 8))
 
     fun save(context: Context) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", enabled).putBoolean("quiet", quietNights).apply()
+            .putBoolean("enabled", enabled).putBoolean("quiet", quietNights)
+            .putBoolean("intention", intentionality).putBoolean("wellbeing", wellbeing)
+            .putBoolean("companion", companion).apply()
         schedule(context)
     }
 
@@ -28,11 +36,24 @@ internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean)
     }
 
     companion object {
+        fun effective(context: Context): AlertOptions {
+            val current = read(context)
+            val until = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getLong("debugQuietBypass", 0)
+            return if (BuildConfig.DEBUG && until > System.currentTimeMillis()) current.copy(quietNights = false) else current
+        }
+        fun setQuietBypass(context: Context, enable: Boolean) {
+            check(BuildConfig.DEBUG)
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+                .putLong("debugQuietBypass", if (enable) System.currentTimeMillis() + 30 * 60_000 else 0).apply()
+        }
+
         private const val FILE = "clipper_alerts"
-        private const val WORK = "cliperoo.contextual"
+        internal const val WORK = "cliperoo.contextual"
         fun read(context: Context): AlertOptions {
             val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            return AlertOptions(prefs.getBoolean("enabled", false), prefs.getBoolean("quiet", true))
+            return AlertOptions(prefs.getBoolean("enabled", false), prefs.getBoolean("quiet", true),
+                prefs.getBoolean("intention", true), prefs.getBoolean("wellbeing", true),
+                prefs.getBoolean("companion", !prefs.contains("enabled")))
         }
     }
 }
@@ -40,11 +61,17 @@ internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean)
 class ClipperWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val context = applicationContext
-        if (!AlertOptions.read(context).permits(BuildConfig.USAGE_MODE == "LIVE",
+        val monitorHandlingInterventions = HabitMonitorService.running &&
+            context.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
+            context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+        if (!AlertOptions.effective(context).permits(BuildConfig.USAGE_MODE == "LIVE",
                 AndroidUsageAccessChecker(context).isNotificationPermissionGranted(), LocalTime.now().hour)
-            || visible || isStopped) return Result.success()
+            || visible || isStopped || monitorHandlingInterventions) return Result.success()
         val apps = LocalJsonStore(context).load().selectedApps
-        if (apps.isNotEmpty()) AndroidWellbeingGateway(context).evaluateFromBackground(apps)
+        if (apps.isNotEmpty()) {
+            val evaluated = AndroidWellbeingGateway(context).evaluateFromBackground(apps)
+            if (!HabitMonitorService.running) HabitMonitorService.lastEvaluation = evaluated
+        }
         return Result.success()
     }
 

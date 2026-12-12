@@ -167,7 +167,12 @@ fun CliperooTheme(content: @Composable () -> Unit) {
 fun paperStyleLabel(style: String): String = when (style) {
     "sage" -> "Pressed Sage"
     "rose" -> "Dusty Rose"
-    else -> "Warm Cream"
+    "notebook" -> "Notebook"
+    "grid" -> "Grid"
+    "dotted" -> "Dotted"
+    "vintage" -> "Vintage"
+    "blueprint" -> "Blueprint"
+    else -> "Classic"
 }
 
 fun stickerLabel(id: String): String = when (id) {

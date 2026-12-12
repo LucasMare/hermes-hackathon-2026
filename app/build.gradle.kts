@@ -5,7 +5,7 @@ plugins {
 }
 
 // Apply Google Services only when app/google-services.json is present so demo builds never fail without credentials.
-if (file("google-services.json").exists()) {
+if (file("google-services.json").exists() && !providers.gradleProperty("cliperoo.emulatorHost").isPresent) {
     apply(plugin = "com.google.gms.google-services")
 }
 
@@ -16,6 +16,10 @@ fun gatewayMode(key: String, default: String): String =
 
 val usageMode = gatewayMode("cliperoo.usage", "LIVE")
 val socialMode = gatewayMode("cliperoo.social", if (file("google-services.json").isFile) "LIVE" else "DEMO")
+
+val emulatorHost = providers.gradleProperty("cliperoo.emulatorHost").orElse("").get().also {
+    require(it.matches(Regex("[a-zA-Z0-9.-]*"))) { "cliperoo.emulatorHost must be a hostname or IPv4 address" }
+}
 
 android {
     namespace = "com.cliperoo.app"
@@ -28,6 +32,13 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+    }
+    buildTypes {
+        debug {
+            if (emulatorHost.isNotEmpty()) applicationIdSuffix = ".emulator"
+            buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"$emulatorHost\"")
+        }
+        release { buildConfigField("String", "FIREBASE_EMULATOR_HOST", "\"\"") }
     }
     buildFeatures {
         compose = true

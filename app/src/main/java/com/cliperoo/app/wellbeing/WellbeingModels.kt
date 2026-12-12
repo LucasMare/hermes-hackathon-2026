@@ -25,6 +25,7 @@ enum class MonitoringAvailability {
     HISTORY_GAP,
     CLOCK_SKEW,
     SIMULATED,
+    MANUAL_TEST,
 }
 
 /**
@@ -117,6 +118,13 @@ data class BehavioralCheckpoint(
     val lastNotifiedMood: ClipperMood? = null,
     val dailySelectedMs: Long = 0L,
     val dailySelectedDateKey: String? = null,
+    val manualTestStrain: Int? = null,
+    val lastNotifiedByPackage: Map<String, Long> = emptyMap(),
+    val alertDeliveries: List<AlertDelivery> = emptyList(),
+    val firstQuestionDelivered: Boolean = false,
+    val alertEpisode: Long = 0,
+    val alertBudgetResetAt: Long = 0,
+    val alertCooldownResetAt: Long = 0,
 )
 
 /**
@@ -133,4 +141,6 @@ data class BehavioralSnapshot(
     val explanation: String = "",
     val evaluatedAtMs: Long = 0L,
     val mode: Mode = Mode.LIVE,
+    val intervention: String = "",
+    val strainDelta: Double = 0.0,
 )

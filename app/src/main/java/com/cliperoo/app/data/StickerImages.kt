@@ -109,7 +109,7 @@ fun compressCut(source: Bitmap, crop: Crop): StickerImage {
     error("Could not compress sticker.")
 }
 
-/** Only finished images live here. The selected Paper carries its own immutable image copies. */
+/** Legacy account-scoped assets. Existing entries are retained after the editor stopped browsing them. */
 class StickerLibrary(context: Context, uid: String) {
     private val prefs = context.getSharedPreferences("cliperoo_studio", Context.MODE_PRIVATE)
     private val key = "images:$uid"

@@ -28,13 +28,15 @@ class AndroidWellbeingGateway(
     context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val config: StrainConfig = StrainConfig(),
+    delivery: ClipperNotifier? = null,
+    private val passiveOverlay: () -> Boolean = { false },
 ) : WellbeingGateway {
 
     private val appContext = context.applicationContext
     private val accessChecker = AndroidUsageAccessChecker(appContext)
     private val appCatalog = AndroidInstalledAppCatalog(appContext)
     private val checkpointStore = SharedPreferencesCheckpointStore(appContext)
-    private val notifier = AndroidClipperNotifier(appContext)
+    private val notifier = delivery ?: AndroidClipperNotifier(appContext)
     private val coordinator = WellbeingCoordinator(
         usageAccessChecker = accessChecker,
         eventSource = AndroidUsageStatsSource(appContext),
@@ -43,6 +45,14 @@ class AndroidWellbeingGateway(
         engine = DigitalStrainEngine(config = config),
         notificationPolicy = ClipperNotificationPolicy(),
         notifier = notifier,
+        allowManualTest = com.cliperoo.app.BuildConfig.DEBUG,
+        notificationOptions = { AlertOptions.effective(appContext) },
+        alertContext = { NotificationResponses.enrich(appContext, it).copy(passiveOverlay = passiveOverlay()) },
+        interactive = {
+            appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
+                appContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked != true
+        },
+        ownPackage = appContext.packageName,
     )
 
     private val syncExecutor by lazy {
@@ -132,6 +142,28 @@ class AndroidWellbeingGateway(
 
     fun loadSelectableAppOptions(currentlySelected: Set<String> = emptySet()): List<AppOption> =
         appCatalog.loadSelectableAppOptions(currentlySelected)
+
+    internal fun checkpoint() = coordinator.loadSavedCheckpoint()
+    internal fun setManualTest(strain: Int?) = coordinator.setManualTest(strain)
+    internal fun resetStrain() = coordinator.updateCheckpoint {
+        it.copy(rawStrain = 0.0, manualTestStrain = it.manualTestStrain?.let { 0 })
+    }
+    internal fun resetCooldown() = coordinator.updateCheckpoint {
+        NotificationResponses.resetCooldowns(appContext)
+        it.copy(lastNotifiedAtMs = null, lastNotifiedMood = null, lastNotifiedByPackage = emptyMap(),
+            alertCooldownResetAt = System.currentTimeMillis())
+    }
+    internal fun resetAlertBudget() = coordinator.updateCheckpoint {
+        it.copy(alertBudgetResetAt = System.currentTimeMillis())
+    }
+    internal fun resetFirstQuestion() = coordinator.updateCheckpoint {
+        it.copy(firstQuestionDelivered = false)
+    }
+
+    internal suspend fun inspectAlertDecision(apps: Set<String>, current: WellbeingState) =
+        withContext(ioDispatcher) {
+            coordinator.evaluateBlocking(apps, current, isAppInForeground = false, previewAlerts = true)
+        }
 
     fun resetBehavioralState() {
         coordinator.resetState()
