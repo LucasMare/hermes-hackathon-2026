@@ -37,6 +37,7 @@ internal fun HomeScreen(
     draft: Profile?,
     socialStatus: SocialStatus,
     controller: AppController,
+    geometry: PaperGeometry,
     onSignIn: () -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
@@ -76,32 +77,20 @@ internal fun HomeScreen(
     }
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val top = if (maxHeight < 360.dp) 42.dp else 54.dp
-        val pageHeight = (maxHeight - top - 31.dp).coerceIn(80.dp, 940.dp)
-        val pageWidth = minOf(maxWidth * .88f, 550.dp)
-        Box(Modifier.padding(top = top).size(pageWidth, pageHeight)) {
-            PaperSheet(
+        Box(Modifier.padding(top = notebookTop(maxHeight)).size(geometry.width.dp, geometry.height.dp)) {
+            NotebookPaper(
                 paper = profile.paper,
                 wellbeing = state.wellbeing,
-                ownerName = profile.name,
-                showClipper = false,
-                height = pageHeight,
-                notebook = true,
+                owner = profile.name,
+                geometry = geometry,
+                material = material,
+                onClipperTap = { chooseMaterial = true },
                 selectedStickerId = selected.takeIf { editing },
                 onStickerTap = ::select,
                 onStickerTransform = if (canEdit) { sticker ->
                     expanded = false
                     controller.movePaperSticker(sticker.id, sticker.x, sticker.y, sticker.rotation, sticker.scale)
                 } else null
-            )
-            ClipperMascot(
-                mood = finish.expression,
-                available = state.wellbeing.available,
-                size = if (pageHeight < 300.dp) 64.dp else 83.dp,
-                showAura = false,
-                material = material,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = (-39).dp)
-                    .clickable(role = Role.Button, onClickLabel = "Choose Clipper material") { chooseMaterial = true }
             )
             Column(
                 Modifier.align(Alignment.BottomCenter).offset(y = 22.dp).size(82.dp)

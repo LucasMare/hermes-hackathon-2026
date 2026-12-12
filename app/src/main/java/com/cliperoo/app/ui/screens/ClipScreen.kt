@@ -55,7 +55,8 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                 else -> {
                     Text("Local demo with a simulated friend.", style = MaterialTheme.typography.labelLarge)
                     SharingNote()
-                    Button(onClick = { frozen = state.profile.exchangeSnapshot(PaperFinish.from(state.wellbeing), paperOnly) }) {
+                    Button(onClick = { frozen = state.profile.exchangeSnapshot(PaperFinish.from(state.wellbeing), paperOnly)
+                            .copy(appearance = controller.paperAppearance()) }) {
                         Text("Preview demo CLIP")
                     }
                 }
@@ -144,7 +145,7 @@ private fun Filed(peer: PaperSnapshot, open: () -> Unit) {
         Box(Modifier.width(110.dp).graphicsLayer {
             translationY = position.value * 72.dp.toPx()
             rotationZ = -4f * (1f - position.value)
-        }) { FrozenPaper(peer, 72) }
+        }) { FrozenPaper(peer, 72.dp) }
         Canvas(Modifier.align(Alignment.BottomCenter).size(160.dp, 68.dp)) {
             drawRect(Color(0xffc7ba9d), size = Size(size.width * .38f, size.height))
             drawRect(Color(0xffdbd0b8), topLeft = Offset(0f, size.height * .15f), size = Size(size.width, size.height * .85f))

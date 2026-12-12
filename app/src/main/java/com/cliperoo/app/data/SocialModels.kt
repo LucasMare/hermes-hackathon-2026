@@ -193,6 +193,7 @@ internal fun PaperSnapshot.normalizedForComparison(): PaperSnapshot = PaperSnaps
     name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
     signature = signature,
     gift = gift,
+    appearance = appearance,
     paper = paper.copy(
         photos = paper.photos.toList(),
         stickers = paper.stickers.map {

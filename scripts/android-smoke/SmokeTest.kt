@@ -177,12 +177,23 @@ class SmokeTest {
         click("Don’t save")
         check(LocalJsonStore(app).load().profile.paper == edited)
         screenshot("my-paper")
+        val ownPaper = hasContentDescription("dotted paper", substring = true, ignoreCase = true)
+        val deskBounds = ui.onNode(ownPaper).fetchSemanticsNode().boundsInRoot
+        val ratio = deskBounds.width / deskBounds.height
+        fun assertSourceProportions(node: SemanticsNodeInteraction) {
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            check(kotlin.math.abs(bounds.width / bounds.height - ratio) < .02f) {
+                "Expected Paper ratio $ratio, got ${bounds.width / bounds.height}"
+            }
+        }
         click("Clip-it")
         ui.onNodeWithText("Sticker to share", substring = true).assertDoesNotExist()
         click("Preview demo CLIP")
         ui.onNodeWithText("You are offering").assertDoesNotExist()
+        assertSourceProportions(ui.onNode(ownPaper))
         click("Expand my Paper")
         ui.onNodeWithText("Close Paper").assertExists()
+        assertSourceProportions(ui.onNode(ownPaper and hasAnyAncestor(isDialog())))
         click("Close Paper")
         click("Expand friend’s Paper")
         ui.onNodeWithText("Close Paper").assertExists()

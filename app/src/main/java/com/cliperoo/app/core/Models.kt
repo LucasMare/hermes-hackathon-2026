@@ -36,9 +36,22 @@ enum class PaperFinish(val crease: Float, val expression: ClipperMood) {
         fun read(value: String?) = entries.firstOrNull { it.name == value }
     }
 }
+/** The source notebook's logical dp dimensions, independent of the viewing device. */
+data class PaperGeometry(val width: Int, val height: Int) {
+    init { require(width in 1..550 && height in 80..940) }
+    companion object {
+        internal fun read(width: Long?, height: Long?): PaperGeometry? =
+            if (width in 1L..550L && height in 80L..940L)
+                PaperGeometry(checkNotNull(width).toInt(), checkNotNull(height).toInt())
+            else null
+    }
+}
+
+data class PaperAppearance(val geometry: PaperGeometry)
+
 data class PaperSnapshot(
     val userId: String, val name: String, val signature: String, val paper: Paper,
-    val finish: PaperFinish? = null, val gift: StickerGift? = null
+    val finish: PaperFinish? = null, val gift: StickerGift? = null, val appearance: PaperAppearance? = null
 )
 
 const val NO_LEGACY_SEAL = "none"

@@ -30,7 +30,11 @@ class AppController(
         mutable.value = s
     }
 
-    val session = SocialSession(social, state) { mutable.value = it }
+    private var paperGeometry: PaperGeometry? = null
+    internal fun setPaperGeometry(geometry: PaperGeometry) { paperGeometry = geometry }
+    internal fun paperAppearance(): PaperAppearance? = paperGeometry?.let(::PaperAppearance)
+
+    val session = SocialSession(social, state, ::paperAppearance) { mutable.value = it }
 
     private val draft = MutableStateFlow<Profile?>(null)
     val paperDraft = draft.asStateFlow()

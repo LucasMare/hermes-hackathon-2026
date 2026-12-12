@@ -7,6 +7,8 @@ import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PhotoSticker
 import com.cliperoo.app.core.StickerImage
 import com.google.firebase.firestore.Blob
+import com.cliperoo.app.core.PaperAppearance
+import com.cliperoo.app.core.PaperGeometry
 import com.cliperoo.app.core.PaperFinish
 import com.cliperoo.app.core.PaperSnapshot
 import com.cliperoo.app.core.Profile
@@ -534,7 +536,10 @@ class FirestoreSocialBackend(
         val giftMap = map["gift"] as? Map<*, *>
         val gift = StickerGift.read(giftMap?.get("kind") as? String, (giftMap?.get("index") as? Number)?.toInt())
         return PaperSnapshot(userId = userId, name = name, signature = signature, paper = parsePaper(paperMap),
-            finish = PaperFinish.read(map["finish"] as? String), gift = gift)
+            finish = PaperFinish.read(map["finish"] as? String), gift = gift,
+            appearance = (map["appearance"] as? Map<*, *>)?.let { appearance ->
+                PaperGeometry.read(appearance["width"] as? Long, appearance["height"] as? Long)?.let(::PaperAppearance)
+            })
     }
 
     private fun snapshotToMap(snapshot: PaperSnapshot): Map<String, Any> = hashMapOf(
@@ -544,6 +549,7 @@ class FirestoreSocialBackend(
         FirestoreFields.PAPER to paperToMap(snapshot.paper)
     ).apply {
         snapshot.finish?.let { put("finish", it.name) }
+        snapshot.appearance?.geometry?.let { put("appearance", mapOf("width" to it.width, "height" to it.height)) }
         snapshot.gift?.let { put("gift", mapOf("kind" to it.kind.name, "index" to it.index)) }
     }
 }

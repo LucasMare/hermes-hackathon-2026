@@ -111,9 +111,16 @@ service cloud.firestore {
             || (gift.kind == 'STICKER' && gift.index < paper.packed.stickerRefs.size()))));
     }
 
+    function validAppearance(value) {
+      return value is map && value.keys().hasOnly(['width', 'height'])
+        && value.width is int && value.width >= 1 && value.width <= 550
+        && value.height is int && value.height >= 80 && value.height <= 940;
+    }
+
     function isValidSnapshot(snap, expectedUid) {
       return snap is map
-        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper', 'finish', 'gift'])
+        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper', 'finish', 'gift', 'appearance'])
+        && (!('appearance' in snap) || validAppearance(snap.appearance))
         && snap.get('finish', 'SMOOTH') in ['SMOOTH', 'FOLDED', 'CREASED', 'RUMPLED']
         && snap.userId == expectedUid
         && snap.name is string

@@ -23,6 +23,7 @@ data class SocialStatus(
 class SocialSession internal constructor(
     private val gateway: SocialGateway,
     private val local: StateFlow<LocalState>,
+    private val paperAppearance: () -> PaperAppearance?,
     private val publish: (LocalState) -> Unit
 ) {
     private val status = MutableStateFlow(SocialStatus())
@@ -140,7 +141,10 @@ class SocialSession internal constructor(
         cancellation.value = null
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         val current = local.value
-        val invite = withContext(Dispatchers.IO) { createInvitation(current.profile, PaperFinish.from(current.wellbeing), offer) }
+        val appearance = paperAppearance()
+        val invite = withContext(Dispatchers.IO) {
+            createInvitation(current.profile, PaperFinish.from(current.wellbeing), offer, appearance)
+        }
         check(invite.code.isNotBlank())
         status.value = status.value.copy(code = invite.code, preview = null)
     }
@@ -150,7 +154,10 @@ class SocialSession internal constructor(
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         require(code.isNotBlank())
         val current = local.value
-        withContext(Dispatchers.IO) { joinInvitation(code, current.profile, PaperFinish.from(current.wellbeing), offer) }
+        val appearance = paperAppearance()
+        withContext(Dispatchers.IO) {
+            joinInvitation(code, current.profile, PaperFinish.from(current.wellbeing), offer, appearance)
+        }
         status.value = status.value.copy(code = code, preview = null)
     }
 

@@ -15,6 +15,9 @@ import com.cliperoo.app.ui.theme.DeskOrange
 import com.cliperoo.app.ui.theme.woodDesk
 import com.cliperoo.app.ui.theme.stationeryPanel
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.SideEffect
+import com.cliperoo.app.ui.components.notebookGeometry
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.Arrangement
@@ -223,8 +226,10 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                     }
                 }
             ) { padding ->
-                Box(Modifier.fillMaxSize().woodDesk().padding(padding),
+                BoxWithConstraints(Modifier.fillMaxSize().woodDesk().padding(padding),
                     contentAlignment = Alignment.TopCenter) {
+                    val geometry = notebookGeometry(maxWidth, maxHeight)
+                    SideEffect { controller.setPaperGeometry(geometry) }
                     RoomCamera(activeTab, view = { scene ->
                         when (scene) {
                             CliperooTab.HOME -> RoomView.DESK
@@ -236,7 +241,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                         val notebook = scene == CliperooTab.HOME
                         val cabinet = scene == CliperooTab.ARCHIVE
                         if (notebook) {
-                            HomeScreen(state, draft, socialStatus, controller, onSignIn = ::signInAndLoadArchive,
+                            HomeScreen(state, draft, socialStatus, controller, geometry, onSignIn = ::signInAndLoadArchive,
                                 onSave = { savePaper { controller.discardPaperEdit() } },
                                 onCancel = { requestTabChange(CliperooTab.HOME) },
                                 onSettings = { requestTabChange(CliperooTab.APPS) },

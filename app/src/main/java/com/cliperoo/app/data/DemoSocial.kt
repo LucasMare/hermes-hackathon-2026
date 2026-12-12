@@ -11,8 +11,8 @@ class DemoSocial : SocialGateway {
     override val mode = Mode.DEMO
     override suspend fun signIn(local: Profile) = local
     override suspend fun saveProfile(profile: Profile) {}
-    override suspend fun createInvitation(profile: Profile, finish: PaperFinish?, offer: ClipStickerOffer?): ClipInvitation = error("Real invitations are not configured. Use the labeled demo exchange.")
-    override suspend fun joinInvitation(code: String, profile: Profile, finish: PaperFinish?, offer: ClipStickerOffer?): Unit = error("Live social not configured")
+    override suspend fun createInvitation(profile: Profile, finish: PaperFinish?, offer: ClipStickerOffer?, appearance: PaperAppearance?): ClipInvitation = error("Real invitations are not configured. Use the labeled demo exchange.")
+    override suspend fun joinInvitation(code: String, profile: Profile, finish: PaperFinish?, offer: ClipStickerOffer?, appearance: PaperAppearance?): Unit = error("Live social not configured")
     override suspend fun confirmInvitation(code: String, profile: Profile): Unit = error("Live social not configured")
     override suspend fun loadArchive(profile: Profile): List<ClipEvent> = emptyList()
     override suspend fun simulateClip(profile: Profile): ClipEvent {

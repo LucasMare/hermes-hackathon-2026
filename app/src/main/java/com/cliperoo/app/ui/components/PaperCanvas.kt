@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cliperoo.app.core.Paper
+import com.cliperoo.app.core.PaperGeometry
+import kotlin.math.roundToInt
 import com.cliperoo.app.core.photoPlacementKey
 import com.cliperoo.app.core.stickerPlacementKey
 import com.cliperoo.app.core.PaperFinish
@@ -67,23 +69,66 @@ import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.paperStyleLabel
 import com.cliperoo.app.ui.theme.stickerLabel
 
-/** Lay out at one physical sheet ratio so consent and Archive thumbnails have identical placements. */
+internal fun notebookTop(height: Dp) = if (height < 360.dp) 42.dp else 54.dp
+
+internal fun notebookGeometry(width: Dp, height: Dp) = PaperGeometry(
+    (width.value * .88f).roundToInt().coerceIn(1, 550),
+    (height - notebookTop(height) - 31.dp).value.roundToInt().coerceIn(80, 940)
+)
+
+private val notebookClipperOverhang = 39.dp
+
+@Composable
+internal fun NotebookPaper(
+    paper: Paper, geometry: PaperGeometry, wellbeing: WellbeingState, owner: String,
+    material: ClipperMaterial, finish: PaperFinish? = null, legacySeal: String? = null,
+    showClipper: Boolean = true, onClipperTap: (() -> Unit)? = null, selectedStickerId: String? = null,
+    onStickerTap: ((Sticker?) -> Unit)? = null, onStickerTransform: ((Sticker) -> Unit)? = null
+) {
+    Box(Modifier.size(geometry.width.dp, geometry.height.dp)) {
+        PaperSheet(paper, wellbeing, signatureId = legacySeal, ownerName = owner, finish = finish,
+            showClipper = false, height = geometry.height.dp, notebook = true,
+            selectedStickerId = selectedStickerId, onStickerTap = onStickerTap, onStickerTransform = onStickerTransform)
+        if (showClipper) ClipperMascot(
+            mood = (finish ?: PaperFinish.from(wellbeing)).expression,
+            available = wellbeing.available,
+            size = if (geometry.height < 300) 64.dp else 83.dp,
+            showAura = false,
+            material = material,
+            modifier = Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = -notebookClipperOverhang)
+                .then(if (onClipperTap == null) Modifier else Modifier.clickable(
+                    role = Role.Button, onClickLabel = "Choose Clipper material", onClick = onClipperTap))
+        )
+    }
+}
+
+/** Measure in source-sheet coordinates and apply one uniform scale to the entire mount. */
 @Composable
 internal fun MountedPaper(
     paper: Paper, owner: String, finish: PaperFinish, maxHeight: Dp,
     modifier: Modifier = Modifier, showClipper: Boolean = true, available: Boolean = true, legacySeal: String? = null,
-    clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC, onClipperTap: (() -> Unit)? = null, notebook: Boolean = false,
+    clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC, notebook: Boolean = false,
+    geometry: PaperGeometry? = null,
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val templateWidth = 320.dp
-        val templateHeight = if (showClipper) 382.dp else 360.dp
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val templateWidth = (geometry?.width ?: 320).dp
+        val sheetHeight = (geometry?.height ?: 360).dp
+        val headroom = if (!showClipper) 0.dp else if (geometry == null) 22.dp else notebookClipperOverhang
+        val templateHeight = sheetHeight + headroom
         val scale = minOf(maxWidth / templateWidth, maxHeight / templateHeight)
-        Box(Modifier.size(templateWidth * scale, templateHeight * scale), contentAlignment = Alignment.Center) {
+        Box(modifier.size(templateWidth * scale, templateHeight * scale), contentAlignment = Alignment.Center) {
             Box(Modifier.wrapContentSize(Alignment.Center, unbounded = true)
                 .requiredSize(templateWidth, templateHeight).graphicsLayer { scaleX = scale; scaleY = scale }) {
-                PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal, ownerName = owner, finish = finish,
-                    showClipper = showClipper, height = 360.dp,
-                    clipperMaterial = clipperMaterial, onClipperTap = onClipperTap, notebook = notebook)
+                if (geometry != null) {
+                    Box(Modifier.padding(top = headroom)) {
+                        NotebookPaper(paper, geometry, WellbeingState(available = available), owner, clipperMaterial,
+                            finish, legacySeal, showClipper)
+                    }
+                } else {
+                    PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal,
+                        ownerName = owner, finish = finish, showClipper = showClipper, height = sheetHeight,
+                        clipperMaterial = clipperMaterial, notebook = notebook)
+                }
             }
         }
     }

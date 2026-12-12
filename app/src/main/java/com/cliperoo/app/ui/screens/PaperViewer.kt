@@ -39,9 +39,7 @@ internal fun InspectablePaper(snapshot: PaperSnapshot, title: String, open: (Pap
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().padding(4.dp).onGloballyPositioned { anchor = it.boundsInWindow() }) {
-                    FrozenPaper(snapshot, 184)
-                }
+                FrozenPaper(snapshot, 184.dp, modifier = Modifier.onGloballyPositioned { anchor = it.boundsInWindow() })
                 Text(if (title == "My Paper") "Expand my Paper" else "Expand friend’s Paper",
                     Modifier.padding(8.dp), color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelLarge)
@@ -52,7 +50,10 @@ internal fun InspectablePaper(snapshot: PaperSnapshot, title: String, open: (Pap
 }
 
 @Composable
-internal fun ExpandedPaperViewer(request: PaperViewRequest, close: () -> Unit) {
+internal fun ExpandedPaperViewer(
+    request: PaperViewRequest, historical: Boolean = false, alternateLabel: String? = null,
+    alternate: (() -> Unit)? = null, close: () -> Unit
+) {
     val reduceMotion = !android.animation.ValueAnimator.areAnimatorsEnabled()
     val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val onClose by rememberUpdatedState(close)
@@ -64,8 +65,8 @@ internal fun ExpandedPaperViewer(request: PaperViewRequest, close: () -> Unit) {
         if (closing) onClose()
     }
 
-    var scale by remember { mutableFloatStateOf(1f) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
+    var scale by remember(request.snapshot.userId) { mutableFloatStateOf(1f) }
+    var pan by remember(request.snapshot.userId) { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(Rect.Zero) }
     var sheetBounds by remember { mutableStateOf(IntSize.Zero) }
     val gestures = rememberTransformableState { zoom, move, _ ->
@@ -92,21 +93,26 @@ internal fun ExpandedPaperViewer(request: PaperViewRequest, close: () -> Unit) {
                 .onGloballyPositioned { viewport = it.boundsInWindow() }.transformable(gestures),
                 contentAlignment = Alignment.Center) {
                 val sheetHeight = (maxHeight - 24.dp).coerceAtLeast(100.dp)
-                val pageWidth = minOf(maxWidth * .92f, 640.dp, sheetHeight * .84f)
-                Box(Modifier.width(pageWidth).onGloballyPositioned { sheetBounds = it.size }.graphicsLayer {
-                    val away = 1f - progress.value
-                    val from = request.from
-                    val start = if (from != null)
-                        min(from.width / size.width.coerceAtLeast(1f), from.height / size.height.coerceAtLeast(1f)).coerceIn(.18f, .9f)
-                        else .82f
-                    val delta = if (from != null && viewport.width > 0) from.center - viewport.center else Offset.Zero
-                    scaleX = start * away + scale * progress.value
-                    scaleY = scaleX
-                    translationX = delta.x * away + pan.x * progress.value
-                    translationY = delta.y * away + pan.y * progress.value
-                }) {
-                    FrozenPaper(request.snapshot, sheetHeight.value.toInt())
+                Box(Modifier.width(minOf(maxWidth * .92f, 640.dp))) {
+                    FrozenPaper(request.snapshot, sheetHeight, historical,
+                        Modifier.onGloballyPositioned { sheetBounds = it.size }.graphicsLayer {
+                            val away = 1f - progress.value
+                            val from = request.from
+                            val start = if (from != null)
+                                min(from.width / size.width.coerceAtLeast(1f),
+                                    from.height / size.height.coerceAtLeast(1f)).coerceIn(.18f, .9f)
+                                else .82f
+                            val delta = if (from != null && viewport.width > 0) from.center - viewport.center else Offset.Zero
+                            scaleX = start * away + scale * progress.value
+                            scaleY = scaleX
+                            translationX = delta.x * away + pan.x * progress.value
+                            translationY = delta.y * away + pan.y * progress.value
+                        })
                 }
+            }
+            if (alternateLabel != null && alternate != null) {
+                TextButton(onClick = alternate, modifier = Modifier.align(Alignment.CenterHorizontally),
+                    colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text(alternateLabel) }
             }
         }
     }
