@@ -20,3 +20,18 @@ interface SocialGateway {
     /** Demo only: never fabricate completed live events. */
     suspend fun simulateClip(profile: Profile): ClipEvent
 }
+
+/** Viewer-relative, immutable for this invitation. Null other means waiting for a join. */
+data class ConsentPreview(
+    val invitation: ClipInvitation,
+    val own: PaperSnapshot,
+    val other: PaperSnapshot?,
+    val ownConfirmed: Boolean,
+    val otherConfirmed: Boolean
+)
+
+/** Live adapters must atomically match both preview snapshots before recording consent. */
+interface ConsentGateway : SocialGateway {
+    suspend fun preview(code: String): ConsentPreview
+    suspend fun confirm(preview: ConsentPreview)
+}
