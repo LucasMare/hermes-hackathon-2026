@@ -257,7 +257,6 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                 )
                                 CliperooTab.PAPER -> PaperEditorScreen(
                                     state = draft?.let { state.copy(profile = it) } ?: state,
-                                    savedPaper = state.profile.paper,
                                     socialStatus = socialStatus,
                                     controller = controller,
                                     draftReady = draft != null,

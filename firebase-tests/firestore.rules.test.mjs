@@ -124,8 +124,9 @@ test('user profiles are strictly private and reject wellbeing fields', async () 
   }));
 });
 
-for (const modern of [false, true]) test(
-  `full ${modern ? 'V3.2' : 'legacy'} CLIP succeeds atomically and keeps archive private and immutable`, async () => {
+for (const protocol of ['legacy', 'V3.2 gift', 'V3.3 Paper only']) test(
+  `full ${protocol} CLIP succeeds atomically and keeps archive private and immutable`, async () => {
+  const modern = protocol !== 'legacy';
   const code = 'ABCDEFGHJKMNPQ23';
   const aliceDb = testEnv.authenticatedContext('alice').firestore();
   const bobDb = testEnv.authenticatedContext('bob').firestore();
@@ -143,11 +144,11 @@ for (const modern of [false, true]) test(
     aliceSnap.paper.style = 'blueprint';
     aliceSnap.paper.baseColor = '#35566E';
     aliceSnap.paper.stickers[0].scale = 1.4;
-    aliceSnap.gift = { kind: 'STICKER', index: 0 };
+    if (protocol === 'V3.2 gift') aliceSnap.gift = { kind: 'STICKER', index: 0 };
     bobSnap.signature = 'none';
     bobSnap.paper.stickers.pop();
     bobSnap.paper.photos = [{ image: Bytes.fromUint8Array(new Uint8Array(64)), x: .5, y: .5, scale: 1, rotation: 0 }];
-    bobSnap.gift = { kind: 'PHOTO', index: 0 };
+    if (protocol === 'V3.2 gift') bobSnap.gift = { kind: 'PHOTO', index: 0 };
   }
   // 1. Alice creates invite
   await assertSucceeds(setDoc(doc(aliceDb, `clipInvitations/${code}`), openInviteDoc(code, 'alice', aliceSnap)));
@@ -206,6 +207,12 @@ for (const modern of [false, true]) test(
     getDocs(query(collection(aliceDb, 'clipEvents'), where('participantUids', 'array-contains', 'alice')))
   );
   assert.equal(aliceArchive.size, 1);
+  const bobArchive = await assertSucceeds(
+    getDocs(query(collection(bobDb, 'clipEvents'), where('participantUids', 'array-contains', 'bob')))
+  );
+  assert.equal(bobArchive.size, 1);
+  assert.deepEqual(bobArchive.docs[0].data().creatorSnapshot, aliceSnap);
+  assert.deepEqual(aliceArchive.docs[0].data().joinerSnapshot, bobSnap);
   await assertFails(getDoc(doc(charlieDb, `clipEvents/${code}`)));
 
   // 6. Completed event is immutable and invitation cannot be replayed

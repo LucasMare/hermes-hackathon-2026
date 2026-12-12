@@ -22,109 +22,70 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
 import com.cliperoo.app.data.*
-import com.cliperoo.app.ui.components.PhotoBadge
 import com.cliperoo.app.ui.theme.CliperooColors
 import kotlinx.coroutines.*
 
 @Composable
 internal fun StickerStudio(
-    state: LocalState, savedPaper: Paper, retained: List<StickerImage>, controller: AppController, enabled: Boolean,
-    selected: String?, select: (String?) -> Unit, forgetRetained: (StickerImage) -> Unit
+    controller: AppController, profileId: String, enabled: Boolean, select: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val profile = state.profile
-    val paper = profile.paper
     val scope = rememberCoroutineScope()
-    val library = remember(profile.id) { StickerLibrary(context, profile.id) }
-    var saved by remember(library) { mutableStateOf<List<StickerImage>?>(null) }
-    var source by remember(library) { mutableStateOf<Bitmap?>(null) }
+    val canEdit by rememberUpdatedState(enabled)
+    val choose by rememberUpdatedState(select)
+    val paper = controller.paperDraft.collectAsState().value?.paper
+    val full = paper?.let { it.full || it.photos.size >= PhotoSticker.MAX_COUNT } == true
+    var source by remember { mutableStateOf<Bitmap?>(null) }
     var feedback by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(library) { saved = withContext(Dispatchers.IO) { library.load() } }
     fun task(block: suspend () -> Unit) {
         busy = true
         feedback = ""
         scope.launch {
             try { block() }
             catch (e: CancellationException) { throw e }
-            catch (_: Exception) { feedback = "Could not read or save this image. Try a smaller still photo." }
+            catch (_: Exception) { feedback = "Could not read this image. Try a smaller still photo." }
             finally { busy = false }
         }
     }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-        if (uri != null) task { source = withContext(Dispatchers.IO) { loadPickedImage(context, uri) } }
-    }
-    val received = remember(state.archive) {
-        state.archive.mapNotNull { it.other.collectedPhoto() }.distinct()
-    }
-    val collection = (saved.orEmpty() + retained + savedPaper.photos.map { it.image } + paper.photos.map { it.image } + received).distinct()
-    val current = collection.firstOrNull { it.id == selected }
-    val usable = enabled && !busy && saved != null
-    fun place(photo: PhotoSticker) {
-        if (controller.placePhoto(photo)) {
-            feedback = ""
-            select(photo.image.id)
-        } else feedback = "Remove a sticker first. Each Paper holds eight stickers, including up to four photos."
+        if (uri != null && canEdit) task { source = withContext(Dispatchers.IO) { loadPickedImage(context, uri) } }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button(onClick = {
-            runCatching { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
-                .onFailure { feedback = "Photo picker unavailable on this device." }
-        }, enabled = usable && saved.orEmpty().size < 24, modifier = Modifier.fillMaxWidth()) {
-            Text("+ Create sticker")
-        }
-        if (saved.orEmpty().size >= 24) Text("Collection full. Remove a saved sticker to make room.")
+        Button(
+            onClick = {
+                runCatching { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+                    .onFailure { feedback = "Photo picker unavailable on this device." }
+            },
+            enabled = enabled && !busy && !full,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Add photo sticker") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (full) Text("This Paper holds up to four photo stickers and eight stickers total.")
         if (feedback.isNotBlank()) Text(feedback, color = CliperooColors.Terracotta)
-        if (collection.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                collection.forEach { image ->
-                    Surface(shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(2.dp, if (current == image) CliperooColors.SageDeep else CliperooColors.DeskBorder),
-                        modifier = Modifier.clickable { select(image.id); feedback = "" }) {
-                        PhotoBadge(image, Modifier.size(60.dp).padding(5.dp))
-                    }
-                }
-            }
-        }
-        if (current != null) {
-            val placed = paper.photos.find { it.image == current }
-            if (current in received) Text("Collected from a CLIP")
-            if (placed == null) {
-                OutlinedButton(onClick = { place(PhotoSticker(current)) }, enabled = usable) { Text("Place on Paper") }
-            }
-            if ((current in saved.orEmpty() || current in retained) && placed == null && savedPaper.photos.none { it.image == current }) {
-                TextButton(enabled = usable, onClick = {
-                    task {
-                        val next = saved.orEmpty() - current
-                        withContext(Dispatchers.IO) {
-                            library.save(next)
-                            library.deleteRetainedImage(current)
-                        }
-                        saved = next
-                        forgetRetained(current)
-                        select(null)
-                    }
-                }) { Text("Delete from local collection") }
-            }
-        }
     }
     source?.let { bitmap ->
         CropDialog(bitmap, busy, feedback, { source = null }) { crop ->
             task {
                 val image = withContext(Dispatchers.Default) { compressCut(bitmap, crop) }
-                val next = (listOf(image) + saved.orEmpty()).distinct()
-                withContext(Dispatchers.IO) { library.save(next) }
-                saved = next
-                source = null
-                select(image.id)
+                val draft = controller.paperDraft.value?.takeIf { it.id == profileId }
+                if (!canEdit || draft == null) {
+                    source = null
+                    return@task
+                }
+                val index = draft.paper.photos.size
+                val photo = PhotoSticker(image, x = .32f + (index % 2) * .28f, y = .4f + (index / 2) * .23f)
+                if (controller.placePhoto(photo)) {
+                    source = null
+                    choose(image.id)
+                } else feedback = "Remove a placed sticker to make room."
             }
         }
     }
 }
 
 @Composable
-internal fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
+private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
                    enabled: Boolean, change: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(78.dp), style = MaterialTheme.typography.labelLarge)
@@ -174,7 +135,7 @@ internal fun CropDialog(bitmap: Bitmap, busy: Boolean, error: String, cancel: ()
                 if (error.isNotBlank()) Text(error, color = CliperooColors.Terracotta)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = cancel, enabled = !busy) { Text("Cancel") }
-                    Button(onClick = { save(crop) }, enabled = !busy) { Text("Save sticker") }
+                    Button(onClick = { save(crop) }, enabled = !busy) { Text("Place on Paper") }
                 }
             }
         }

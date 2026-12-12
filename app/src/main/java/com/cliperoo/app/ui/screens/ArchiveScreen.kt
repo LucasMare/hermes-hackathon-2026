@@ -126,14 +126,9 @@ private fun MemoryFolder(peer: PaperSnapshot, count: Int, open: () -> Unit) {
                 moveTo(0f, h*.32f); lineTo(w, h*.27f); lineTo(w, h); lineTo(0f, h); close()
             }, Color(0xFFDBD0B8))
         }
-        Row(Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(peer.name.ifBlank { "Friend" }, style = MaterialTheme.typography.titleLarge)
-                Text(if (count == 1) "1 memory" else "$count memories", style = MaterialTheme.typography.labelMedium)
-            }
-            val image = peer.collectedPhoto()
-            if (image != null) PhotoBadge(image, Modifier.size(36.dp))
-            else peer.collectedSticker()?.let { Text(stickerCatalog[it].orEmpty()) }
+        Column(Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(18.dp)) {
+            Text(peer.name.ifBlank { "Friend" }, style = MaterialTheme.typography.titleLarge)
+            Text(if (count == 1) "1 memory" else "$count memories", style = MaterialTheme.typography.labelMedium)
         }
     }
 }

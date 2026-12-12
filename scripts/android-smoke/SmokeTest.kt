@@ -56,14 +56,41 @@ class SmokeTest {
         click("Done")
         val uid = LocalJsonStore(app).load().profile.id
         val source = sample()
-        val heart = compressCut(source, Crop(cut = Cut.Heart))
-        StickerLibrary(app, uid).save(listOf(heart))
+        val path = File(app.cacheDir, "cliperoo-test-photo.png")
+        path.outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val privateLibrary = StickerLibrary(app, uid)
+        val legacy = compressCut(source, Crop(cut = Cut.Circle))
+        privateLibrary.save(listOf(legacy))
+        fun importPhoto(shape: String) {
+            click("Add photo sticker")
+            val activity = org.robolectric.Shadows.shadowOf(ui.activity)
+            val requested = checkNotNull(activity.nextStartedActivityForResult)
+            ui.runOnUiThread {
+                activity.receiveResult(requested.intent, android.app.Activity.RESULT_OK,
+                    android.content.Intent().setData(android.net.Uri.fromFile(path)))
+            }
+            ui.waitUntil(5000) { ui.onAllNodesWithText("Sticker Studio").fetchSemanticsNodes().isNotEmpty() }
+            click(shape)
+            click("Place on Paper")
+            ui.waitUntil(5000) { ui.onAllNodesWithText("Sticker Studio").fetchSemanticsNodes().isEmpty() }
+        }
         click("Edit Paper")
         ui.onNode(hasSetTextAction()).performTextReplacement("Alex")
-        ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("Photo sticker").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNode(hasContentDescription("Photo sticker") and hasClickAction())
-            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it.invoke() }
-        click("Place on Paper")
+        ui.onNodeWithText("Saved and collected stickers").assertDoesNotExist()
+        ui.onNodeWithText("Across").assertDoesNotExist()
+        importPhoto("Heart")
+        val photo = ui.onNode(hasContentDescription("Photo sticker") and hasClickAction())
+        photo.performScrollTo()
+        photo.performTouchInput {
+            val origin = center
+            down(0, origin - androidx.compose.ui.geometry.Offset(12f, 0f))
+            down(1, origin + androidx.compose.ui.geometry.Offset(12f, 0f))
+            updatePointerTo(0, origin - androidx.compose.ui.geometry.Offset(24f, 24f))
+            updatePointerTo(1, origin + androidx.compose.ui.geometry.Offset(24f, 24f))
+            move()
+            up(1)
+            up(0)
+        }
         click("Grid")
         click("Custom color")
         click("Apply")
@@ -75,27 +102,37 @@ class SmokeTest {
         click("Don’t save")
         check(LocalJsonStore(app).load().profile.paper.photos.isEmpty())
         check(LocalJsonStore(app).load().profile.paper.style == "cream")
-        check(StickerLibrary(app, uid).load().contains(heart))
+        check(privateLibrary.load() == listOf(legacy))
         ui.activityRule.scenario.recreate()
         ui.waitForIdle()
         click("Edit Paper")
-        ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("Photo sticker").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNode(hasContentDescription("Photo sticker") and hasClickAction())
-            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it.invoke() }
-        click("Place on Paper")
+        importPhoto("Heart")
+        val placed = ui.onNode(hasContentDescription("Photo sticker") and hasClickAction())
+        placed.performScrollTo()
+        placed.performTouchInput {
+            val origin = center
+            down(0, origin - androidx.compose.ui.geometry.Offset(12f, 0f))
+            down(1, origin + androidx.compose.ui.geometry.Offset(12f, 0f))
+            updatePointerTo(0, origin - androidx.compose.ui.geometry.Offset(24f, 24f))
+            updatePointerTo(1, origin + androidx.compose.ui.geometry.Offset(24f, 24f))
+            move()
+            up(1)
+            up(0)
+        }
+        importPhoto("Star")
         click("Dotted")
         click("Custom color")
         click("Apply")
         click("Done")
         click("Save")
         val edited = LocalJsonStore(app).load().profile.paper
-        check(edited.style == "dotted" && edited.baseColor != null && edited.photos.single().image == heart)
+        check(edited.style == "dotted" && edited.baseColor != null && edited.photos.size == 2)
+        check(edited.photos.first().scale > 1f && kotlin.math.abs(edited.photos.first().rotation) > 20f)
         screenshot("my-paper")
         click("Let’s CLIP")
-        click("Sticker to share · None")
-        click("Photo sticker 1")
+        ui.onNodeWithText("Sticker to share", substring = true).assertDoesNotExist()
         click("Preview demo CLIP")
-        ui.onNodeWithText("You are offering").assertExists()
+        ui.onNodeWithText("You are offering").assertDoesNotExist()
         ui.onNodeWithText("Inspect my frozen Paper").assertExists()
         screenshot("peer-preview")
         click("Confirm exchange")
@@ -116,7 +153,7 @@ class SmokeTest {
             ui.onNodeWithText("Edit Paper").assertExists()
             val frozen = LocalJsonStore(app).load().archive.single().own
             check(frozen.paper == edited && frozen.signature == com.cliperoo.app.core.NO_LEGACY_SEAL)
-            check(frozen.gift == com.cliperoo.app.core.StickerGift(com.cliperoo.app.core.StickerGift.Kind.PHOTO, 0))
+            check(frozen.gift == null)
         }
     }
 

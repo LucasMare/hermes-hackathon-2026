@@ -191,9 +191,6 @@ class FirebaseSocialGateway(
         return backend.cancelInvitation(normalizedCode, uid).toInvitationState()
     }
 
-    suspend fun loadReceivedStickers(profile: Profile): Set<String> =
-        receivedStickersFromArchive(loadArchive(profile))
-
     suspend fun deleteAccount(profile: Profile) {
         val uid = requireAuthenticatedUid(profile)
         backend.deleteAccountData(uid)
