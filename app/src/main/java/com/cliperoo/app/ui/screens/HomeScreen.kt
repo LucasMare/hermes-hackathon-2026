@@ -53,18 +53,14 @@ internal fun HomeScreen(
     val profile = draft ?: state.profile
     val editing = draft != null
     val live = controller.social.mode == Mode.LIVE
-    val ready = !live || socialStatus.signedIn
-    val canEdit = ready && !socialStatus.loading
+    val canEdit = !live || socialStatus.profileId == profile.id
+    val canSave = canEdit && !socialStatus.loading
     var expanded by rememberSaveable(profile.id) { mutableStateOf(false) }
     var selected by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
     var editorDialog by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
     var placementError by remember(profile.id) { mutableStateOf(false) }
-    var signIn by remember { mutableStateOf(false) }
     fun select(sticker: Sticker?) {
-        if (!canEdit) {
-            if (!ready) signIn = true
-            return
-        }
+        if (!canEdit || controller.state.value.profile.id != profile.id) return
         if (controller.paperDraft.value?.id != profile.id) {
             controller.beginPaperEdit()
             expanded = true
@@ -78,7 +74,7 @@ internal fun HomeScreen(
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.padding(top = notebookTop(maxHeight)).size(geometry.width.dp, geometry.height.dp)) {
-            NotebookPaper(
+            if (canEdit) NotebookPaper(
                 paper = profile.paper,
                 wellbeing = state.wellbeing,
                 owner = profile.name,
@@ -87,11 +83,26 @@ internal fun HomeScreen(
                 onClipperTap = { chooseMaterial = true },
                 selectedStickerId = selected.takeIf { editing },
                 onStickerTap = ::select,
-                onStickerTransform = if (canEdit) { sticker ->
-                    expanded = false
-                    controller.movePaperSticker(sticker.id, sticker.x, sticker.y, sticker.rotation, sticker.scale)
-                } else null
-            )
+                onStickerTransform = { sticker ->
+                    if (controller.state.value.profile.id == profile.id) {
+                        expanded = false
+                        controller.movePaperSticker(sticker.id, sticker.x, sticker.y, sticker.rotation, sticker.scale)
+                    }
+                }
+            ) else {
+                Column(Modifier.align(Alignment.Center).paperTray().padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (socialStatus.error != null) {
+                        Text(socialStatus.error, color = DeskInk)
+                        TextButton(onSignIn, enabled = !socialStatus.loading) { Text("Try again") }
+                    } else if (socialStatus.loading) {
+                        Text("Opening your Paper…", color = DeskInk)
+                    } else {
+                        Text("Sign in to open your Paper", color = DeskInk)
+                        TextButton(onSignIn) { Text("Sign in") }
+                    }
+                }
+            }
             Column(
                 Modifier.align(Alignment.BottomCenter).offset(y = 22.dp).size(82.dp)
                     .shadow(7.dp, CircleShape).clip(CircleShape).background(DeskIvory)
@@ -159,7 +170,7 @@ internal fun HomeScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TrayAction("Discard", onCancel, enabled = !socialStatus.loading, destructive = true)
                     Spacer(Modifier.width(6.dp))
-                    TrayAction("Save Paper", onSave, enabled = canEdit && draft != state.profile, primary = true)
+                    TrayAction("Save Paper", onSave, enabled = canSave && draft != state.profile, primary = true)
                 }
                 socialStatus.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -180,20 +191,12 @@ internal fun HomeScreen(
                     TrayAction("Discard", onCancel, Modifier.weight(1f, fill = false),
                         enabled = !socialStatus.loading, destructive = true)
                     TrayAction("Save Paper", onSave, Modifier.weight(1.25f, fill = false),
-                        enabled = canEdit && draft != state.profile, primary = true)
+                        enabled = canSave && draft != state.profile, primary = true)
                 }
             }
         }
 
     }
-
-    if (signIn && !ready) AlertDialog(
-        onDismissRequest = { signIn = false },
-        title = { Text("Sign in to edit your Paper") },
-        text = { socialStatus.error?.let { Text(it) } },
-        confirmButton = { TextButton(onSignIn, enabled = !socialStatus.loading) { Text("Sign in") } },
-        dismissButton = { TextButton({ signIn = false }) { Text("Close") } }
-    )
 
     if (editing) when (editorDialog) {
         "removeAll" -> AlertDialog(

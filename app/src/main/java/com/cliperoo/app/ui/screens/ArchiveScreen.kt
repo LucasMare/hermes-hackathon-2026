@@ -90,8 +90,9 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
         if (socialMode == Mode.LIVE && !socialStatus.signedIn) {
             Button(onClick = onSignIn, enabled = !socialStatus.loading) { Text("Sign in to load Archive") }
         }
-        if (socialMode == Mode.LIVE && socialStatus.error != null) {
-            Text(socialStatus.error, Modifier.padding(horizontal = 22.dp), color = DeskIvory)
+        val archiveError = if (socialStatus.signedIn) socialStatus.archiveError else socialStatus.error
+        if (socialMode == Mode.LIVE && archiveError != null) {
+            Text(archiveError, Modifier.padding(horizontal = 22.dp), color = DeskIvory)
             TextButton(onClick = onRefreshArchive,
                 colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text("Try sync again") }
         }
@@ -103,7 +104,7 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
             ) {
                 if (folders.isEmpty()) item {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(if (socialStatus.loading) "Opening Archive…" else "Your first CLIP will start a folder here.",
+                        Text(if (socialStatus.loading || socialStatus.archiveLoading) "Opening Archive…" else "Your first CLIP will start a folder here.",
                             color = DeskIvory)
                         TextButton(onClick = onOpenClip,
                             colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text("Let’s CLIP together") }

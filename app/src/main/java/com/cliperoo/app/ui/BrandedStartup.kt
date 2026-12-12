@@ -89,11 +89,12 @@ internal fun BrandedStartup(
             LaunchedEffect(motion) {
                 if (motion) reveal.animateTo(1f, tween(300)) else reveal.snapTo(1f)
             }
-            Box(Modifier.fillMaxSize().background(background).pointerInput(Unit) {
+            val startupInput = if (!branded) Modifier else Modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                 }
-            }, contentAlignment = Alignment.Center) {
+            }
+            Box(Modifier.fillMaxSize().background(background).then(startupInput), contentAlignment = Alignment.Center) {
                 Image(
                     painterResource(R.drawable.cliperoo_startup),
                     contentDescription = "Cliperoo startup logo",

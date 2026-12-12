@@ -75,6 +75,61 @@ class SmokeTest {
         check(start.finished)
     }
 
+    @Test fun firstLiveDeskTapEditsWhileArchiveIsStillLoading() {
+        val profileGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val archiveGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val app = ui.activity.applicationContext
+        val backend = InMemorySocialBackend(InMemoryFirebaseStore())
+        val live = FirebaseSocialGateway(backend)
+        val delayed = object : ObservableConsentGateway by live {
+            override suspend fun signIn(local: com.cliperoo.app.core.Profile): com.cliperoo.app.core.Profile {
+                profileGate.await()
+                return live.signIn(local.copy(name = "Desk owner"))
+            }
+
+            override suspend fun loadArchive(profile: com.cliperoo.app.core.Profile): List<com.cliperoo.app.core.ClipEvent> {
+                archiveGate.await()
+                return live.loadArchive(profile)
+            }
+        }
+        val controller = com.cliperoo.app.core.AppController(
+            LocalJsonStore(app), com.cliperoo.app.wellbeing.DemoWellbeing(), delayed)
+        val launch = com.cliperoo.app.ui.BrandedLaunch(1)
+        try {
+            ui.runOnUiThread {
+                ui.activity.setContent {
+                    com.cliperoo.app.ui.BrandedStartup(com.cliperoo.app.ui.AppStartup.Ready(controller), launch, {}) {
+                        com.cliperoo.app.ui.CliperooApp(it)
+                    }
+                }
+            }
+            val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            ui.waitUntil(7500) {
+                main.idleFor(java.time.Duration.ofMillis(120))
+                ui.mainClock.advanceTimeBy(120)
+                ui.onAllNodesWithContentDescription("Cliperoo startup logo").fetchSemanticsNodes().isEmpty()
+            }
+            click("Continue to My Paper")
+            ui.onNodeWithText("Opening your Paper…").assertIsDisplayed()
+            ui.onNode(hasContentDescription(" paper", substring = true) and hasClickAction()).assertDoesNotExist()
+            profileGate.complete(Unit)
+            ui.waitUntil(5000) { controller.session.state.value.archiveLoading }
+            val sheet = ui.onNode(hasContentDescription("paper belonging to Desk owner", substring = true))
+            sheet.performTouchInput { click(center) }
+            ui.onNodeWithText("Add photo").assertIsDisplayed()
+            check(controller.paperDraft.value?.id == controller.state.value.profile.id)
+            click("Paper design")
+            click("Dotted")
+            click("Done")
+            click("Save Paper")
+            ui.waitUntil(5000) { controller.state.value.profile.paper.style == "dotted" }
+            check(controller.session.state.value.archiveLoading)
+        } finally {
+            profileGate.complete(Unit)
+            archiveGate.complete(Unit)
+        }
+    }
+
     @Test fun clipperMaterialTogglesOnMyPaperAndSurvivesRecreation() {
         click("Continue to My Paper")
         val app = ui.activity.applicationContext

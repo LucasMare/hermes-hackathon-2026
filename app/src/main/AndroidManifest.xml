@@ -38,7 +38,7 @@
                 android:value="User-started selected-app usage monitoring while the screen is active" />
         </service>
         <receiver android:name=".wellbeing.ClipperResponseReceiver" android:exported="false" />
-        <activity android:name=".MainActivity" android:exported="true" android:theme="@style/Theme.Cliperoo.Starting">
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait" android:theme="@style/Theme.Cliperoo.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
