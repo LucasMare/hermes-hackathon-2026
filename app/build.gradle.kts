@@ -30,8 +30,8 @@ android {
         buildConfigField("String", "SOCIAL_MODE", "\"$socialMode\"")
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "4.1-rc1"
+        versionCode = 4
+        versionName = "4.2-rc1"
     }
     buildTypes {
         debug {

@@ -12,6 +12,7 @@ import java.io.File
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Before
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -29,11 +30,44 @@ class TestApp : Application(), Configuration.Provider {
 class SmokeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Before fun waitForActivityStartup() {
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        ui.waitUntil(7500) {
+            main.idleFor(java.time.Duration.ofMillis(120))
+            ui.onAllNodesWithText("Continue to My Paper").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     private fun click(label: String) {
         val node = ui.onAllNodes(hasText(label) and hasClickAction()).onFirst()
         runCatching { node.performScrollTo() }
         node.performClick()
         ui.waitForIdle()
+    }
+
+    @Test fun startupKeepsTheSuppliedLogoUntilInitializationFinishes() {
+        val scope = androidx.compose.runtime.mutableStateOf<com.cliperoo.app.ui.AppStartup>(
+            com.cliperoo.app.ui.AppStartup.Loading)
+        val start = com.cliperoo.app.ui.BrandedLaunch(android.os.SystemClock.elapsedRealtime(), 1)
+        val app = ui.activity.applicationContext
+        val controller = com.cliperoo.app.core.AppController(LocalJsonStore(app),
+            com.cliperoo.app.wellbeing.DemoWellbeing(), DemoSocial())
+        ui.runOnUiThread {
+            ui.activity.setContent {
+                com.cliperoo.app.ui.BrandedStartup(scope.value, start, {}) {
+                    androidx.compose.material3.Text("Desk prepared")
+                }
+            }
+        }
+        ui.onNodeWithContentDescription("Cliperoo startup logo").assertIsDisplayed()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            .idleFor(java.time.Duration.ofMillis(1200))
+        ui.onNodeWithContentDescription("Cliperoo startup logo").assertIsDisplayed()
+        ui.runOnUiThread { scope.value = com.cliperoo.app.ui.AppStartup.Ready(controller) }
+        ui.waitForIdle()
+        ui.onNodeWithText("Desk prepared").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Cliperoo startup logo").assertDoesNotExist()
+        check(start.finished)
     }
 
     @Test fun clipperMaterialTogglesOnMyPaperAndSurvivesRecreation() {
@@ -45,6 +79,7 @@ class SmokeTest {
         ui.onNodeWithContentDescription("Wooden Clipper", substring = true).assertExists()
         ui.activityRule.scenario.recreate()
         ui.waitForIdle()
+        ui.onNodeWithContentDescription("Cliperoo startup logo").assertDoesNotExist()
         ui.onNodeWithContentDescription("Wooden Clipper", substring = true).assertExists()
         ui.onNode(hasContentDescription("Wooden Clipper", substring = true) and hasClickAction()).performClick()
         click("Plastic Clipper")
