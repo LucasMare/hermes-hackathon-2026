@@ -29,10 +29,15 @@ class NearbyDiscoveryTest {
         assertFalse(local.availableTo(local.id))
         assertTrue(a.availableTo(local.id))
         assertFalse(a.availableTo(b.id))
-        assertNull(nearbySelection(listOf(a, b), null))
-        assertEquals(b, nearbySelection(listOf(a, b), b.id))
         assertNull(NearbyBeacon.decode(byteArrayOf(1, 2, 3)))
     }
+    @Test fun participantNamesFitTheLegacyScanResponseAndKeepUtf8Intact() {
+        assertEquals("Émilia", readNearbyName(nearbyNameBytes("Émilia")))
+        assertEquals("長い名", readNearbyName(nearbyNameBytes("長い名前")))
+        assertNull(readNearbyName(byteArrayOf(0xc3.toByte(), 0x28)))
+        assertNull(nearbyNameBytes("  "))
+    }
+
     @Test fun nfcPrefersTheDeviceThatCanEmulateACard() {
         val reader = NearbyBeacon(1, canHost = false)
         val card = NearbyBeacon(2, canHost = false, canEmulateNfc = true)

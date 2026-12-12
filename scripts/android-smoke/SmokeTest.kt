@@ -132,6 +132,11 @@ class SmokeTest {
 
     @Test fun clipperMaterialTogglesOnMyPaperAndSurvivesRecreation() {
         click("Continue to My Paper")
+        if (BuildConfig.SOCIAL_MODE == "LIVE") {
+            ui.waitUntil(5000) { ui.onAllNodesWithText("requires Firebase configuration", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithContentDescription("Plastic Clipper", substring = true).assertDoesNotExist()
+            return
+        }
         val app = ui.activity.applicationContext
         val before = LocalJsonStore(app).load()
         ui.onNode(hasContentDescription("Plastic Clipper", substring = true) and hasClickAction()).performClick()

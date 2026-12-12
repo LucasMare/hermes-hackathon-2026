@@ -87,7 +87,7 @@ internal class BleInvitation(
         failed(BleFailure(message, retryable))
     }
 
-    fun host(invite: ClipInvitation, beacon: NearbyBeacon? = null, ready: () -> Unit) {
+    fun host(invite: ClipInvitation, beacon: NearbyBeacon? = null, nearbyName: ByteArray? = null, ready: () -> Unit) {
         ProximityDiagnostics.role = "BLE host"
         record(ProximityDiagnostics.environment(context))
         if (System.currentTimeMillis() >= invite.expiresAt) {
@@ -101,11 +101,12 @@ internal class BleInvitation(
                 fail("Android did not provide a BLE advertiser. Try joining as guest if this phone cannot host.")
                 return@enqueue
             }
-            registerHost(invite, advertiser, beacon, ready)
+            registerHost(invite, advertiser, beacon, nearbyName, ready)
         }
     }
 
-    private fun registerHost(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, beacon: NearbyBeacon?, ready: () -> Unit) {
+    private fun registerHost(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, beacon: NearbyBeacon?,
+                             nearbyName: ByteArray?, ready: () -> Unit) {
         progress("Open GATT server", "Preparing Bluetooth host…")
         val peers = mutableSetOf<BluetoothDevice>()
         var server: BluetoothGattServer? = null
@@ -116,7 +117,7 @@ internal class BleInvitation(
                 if (!hostStartup.serviceResult(registered)) return@enqueue
                 if (!registered)
                     fail("Bluetooth GATT registration failed (status $status).")
-                else startAdvertising(invite, advertiser, beacon, ready)
+                else startAdvertising(invite, advertiser, beacon, nearbyName, ready)
             }
 
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = enqueue {
@@ -172,7 +173,8 @@ internal class BleInvitation(
         if (!accepted) fail("Android rejected Bluetooth service registration.")
     }
 
-    private fun startAdvertising(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, beacon: NearbyBeacon?, ready: () -> Unit) {
+    private fun startAdvertising(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, beacon: NearbyBeacon?,
+                                 nearbyName: ByteArray?, ready: () -> Unit) {
         if (System.currentTimeMillis() >= invite.expiresAt) {
             fail("Bluetooth invitation expired. Create a new invitation.", false)
             return
@@ -196,7 +198,7 @@ internal class BleInvitation(
         }
         // One 128-bit UUID (18 bytes with AD header), plus 3 bytes for legacy flags.
         val payload = AdvertiseData.Builder().addServiceUuid(ParcelUuid(SERVICE))
-            .setIncludeDeviceName(false).setIncludeTxPowerLevel(false).build()
+            .setIncludeDeviceName(false).setIncludeTxPowerLevel(false).addNearbyName(nearbyName).build()
         attempt.own("advertising callback") { advertiser.stopAdvertising(callback) }
         val settings = AdvertiseSettings.Builder().setConnectable(true)
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build()

@@ -89,7 +89,9 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                     { gift -> scope.launch { controller.session.updateOffer(preview, gift) } },
                     canInspect = active)
             } else {
-                AutomaticClip(controller, active, onClose)
+                key(state.profile.id) {
+                    AutomaticClip(controller, state.profile.name, active, onClose)
+                }
             }
         }
     }

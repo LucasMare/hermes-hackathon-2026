@@ -54,7 +54,7 @@ class BluetoothSmokeTest {
         shadowOf(adapter).setState(BluetoothAdapter.STATE_ON)
         val scanner = shadowOf(adapter.bluetoothLeScanner)
         val main = shadowOf(Looper.getMainLooper())
-        val discovery = NearbyDiscovery(app, 42)
+        val discovery = NearbyDiscovery(app, null, com.cliperoo.app.nfc.NearbyParticipants(42))
         discovery.start()
         val previous = scanner.scanCallbacks.single()
         discovery.stopScan()
