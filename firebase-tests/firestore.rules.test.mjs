@@ -534,8 +534,10 @@ test('packed Papers cap bytes, validate references and freeze two large Papers a
   const paper = {style: 'grid', baseColor: '#FFE0B6', stickers: [],
     packed: {assetKeys, assetBytes, assetLengths, photoRefs, photoPos: record.repeat(40),
       stickerRefs: Array(24).fill('star'), stickerPos: '030000800010000360000'.repeat(24)}};
-  const aliceSnap = {userId: 'alice', name: 'Alice', paper, signature: 'none', gift: {kind: 'PHOTO', index: 39}};
-  const bobSnap = {userId: 'bob', name: 'Bob', paper, signature: 'none', finish: 'FOLDED'};
+  const aliceSnap = {userId: 'alice', name: 'Alice', paper, signature: 'none', gift: {kind: 'PHOTO', index: 39},
+    appearance: {width: 317, height: 575, material: 'wood'}};
+  const bobSnap = {userId: 'bob', name: 'Bob', paper, signature: 'none', finish: 'FOLDED',
+    appearance: {width: 380, height: 745, material: 'plastic'}};
   const withPack = changes => ({...aliceSnap, paper: {...paper, packed: {...paper.packed, ...changes}}});
   await assertFails(create(withPack({photoRefs: [...photoRefs.slice(0,39), 'z']})));
   await assertFails(create(withPack({photoPos: '99999' + paper.packed.photoPos.slice(5)})));
@@ -568,4 +570,46 @@ test('packed Papers cap bytes, validate references and freeze two large Papers a
   assert.equal(memory.joinerSnapshot.finish, 'FOLDED');
   await assertFails(getDoc(doc(stranger, 'clipEvents', code)));
   await assertFails(updateDoc(doc(alice, 'clipEvents', code), {'creatorSnapshot.gift.index': 0}));
+});
+
+test('V4.2 binds geometry, material and expression to both original snapshots', async () => {
+  const code = 'ABCDEFGHJKMNPQ23';
+  const alice = testEnv.authenticatedContext('alice').firestore();
+  const bob = testEnv.authenticatedContext('bob').firestore();
+  const stranger = testEnv.authenticatedContext('stranger').firestore();
+  const ref = db => doc(db, 'clipInvitations', code);
+  const event = db => doc(db, 'clipEvents', code);
+  const wood = {width: 317, height: 575, material: 'wood'};
+  const plastic = {width: 380, height: 745, material: 'plastic'};
+  const own = {...snapshot('alice', 'Alice', 'star'), signature: 'none', finish: 'RUMPLED', appearance: wood};
+  const peer = {...snapshot('bob', 'Bob', 'moon'), signature: 'none', finish: 'FOLDED', appearance: plastic};
+  for (const invalid of [{...wood, width: 551}, {...wood, height: 79}, {...wood, width: 1.5},
+    {width: 317}, null, {...wood, material: 'unknown'}, {...wood, material: 2}, {...wood, strain: 86}]) {
+    await assertFails(setDoc(ref(alice), openInviteDoc(code, 'alice', {...own, appearance: invalid})));
+  }
+  await assertSucceeds(setDoc(ref(alice), openInviteDoc(code, 'alice', own)));
+  const join = {joinerUid: 'bob', joinerSnapshot: peer, participantUids: arrayUnion('bob'), status: 'JOINED'};
+  await assertFails(updateDoc(ref(bob), {...join, joinerSnapshot: {...peer, appearance: {...plastic, height: 941}}}));
+  await assertFails(updateDoc(ref(stranger), join));
+  await assertSucceeds(updateDoc(ref(bob), join));
+  await assertSucceeds(updateDoc(ref(alice), {creatorConfirmed: true}));
+  await assertFails(updateDoc(ref(alice), {
+    'creatorSnapshot.appearance.material': 'plastic', 'creatorSnapshot.gift': {kind: 'STICKER', index: 0},
+    creatorConfirmed: false, joinerConfirmed: false
+  }));
+  await assertFails(updateDoc(ref(bob), {'joinerSnapshot.appearance.width': 430}));
+  const complete = creatorSnapshot => runTransaction(bob, async tx => {
+    await tx.get(ref(bob));
+    tx.update(ref(bob), {status: 'COMPLETED', joinerConfirmed: true, completedAt: serverTimestamp()});
+    tx.set(event(bob), {id: code, invitationId: code, participantUids: ['alice', 'bob'],
+      creatorSnapshot, joinerSnapshot: peer, signatureIds: ['none', 'none'],
+      createdAt: serverTimestamp()});
+  });
+  await assertFails(complete({...own, appearance: plastic}));
+  await assertSucceeds(complete(own));
+  const memory = (await assertSucceeds(getDoc(event(alice)))).data();
+  assert.deepEqual(memory.creatorSnapshot, own);
+  assert.deepEqual(memory.joinerSnapshot, peer);
+  await assertFails(updateDoc(event(bob), {'joinerSnapshot.appearance.material': 'wood'}));
+  await assertFails(getDoc(event(stranger)));
 });

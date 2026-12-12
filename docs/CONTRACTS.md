@@ -32,4 +32,4 @@ V4.1 keeps the previous inline Paper format readable. Larger Papers and repeated
 
 ## Visual exchange
 
-Create and join freeze the current Paper with its visual finish. A missing finish identifies a legacy snapshot. Keep the optional field in equality checks, server transaction payloads and viewer-relative events. Never infer a historical finish from current account or device state. See [the product verification report](HANDOFF.md).
+Create and join freeze the current Paper with its visual finish. V4.2 adds optional `appearance` to the snapshot only. It holds logical notebook width and height in dp and the owner's selected `material` (`wood` or `plastic`). The existing finish supplies the frozen expression. Keep both fields in snapshot equality checks, server transaction payloads and viewer-relative events. Existing snapshots without appearance retain the prior sheet template and Plastic Clipper where a finish was recorded. Earlier snapshots without a finish remain readable. Changing a live material or screen size applies to the next invitation. Offer changes only change the gift and still invalidate both confirmations. See [the release handoff](HANDOFF.md).

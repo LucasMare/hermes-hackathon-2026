@@ -76,11 +76,15 @@ internal object LocalStateJson {
     private fun profile(o: JSONObject) = Profile(o.getString("id"),o.getString("name"),o.getString("signature"),paper(o.getJSONObject("paper")))
     private fun snapJson(s: PaperSnapshot) = JSONObject().put("id",s.userId).put("name",s.name).put("signature",s.signature).put("paper",paperJson(s.paper)).put("finish", s.finish?.name)
         .put("gift", s.gift?.let { JSONObject().put("kind", it.kind.name).put("index", it.index) })
-        .put("appearance", s.appearance?.geometry?.let { JSONObject().put("width", it.width).put("height", it.height) })
+        .put("appearance", s.appearance?.let {
+            JSONObject().put("width", it.geometry.width).put("height", it.geometry.height).put("material", it.material?.wireId)
+        })
     private fun snap(o: JSONObject) = PaperSnapshot(o.getString("id"),o.getString("name"),o.getString("signature"),paper(o.getJSONObject("paper")), PaperFinish.read(o.optString("finish")), o.optJSONObject("gift")?.let {
             StickerGift.read(it.optString("kind"), it.optInt("index", -1))
         }, o.optJSONObject("appearance")?.let {
-            PaperGeometry.read(it.optLong("width"), it.optLong("height"))?.let(::PaperAppearance)
+            PaperGeometry.read(it.optLong("width"), it.optLong("height"))?.let { geometry ->
+                PaperAppearance(geometry, ClipperMaterial.read(it.optString("material")))
+            }
         })
     private fun eventJson(e: ClipEvent) = JSONObject().put("id",e.id).put("time",e.createdAt).put("own",snapJson(e.own)).put("other",snapJson(e.other))
     private fun event(o: JSONObject) = ClipEvent(o.getString("id"),o.getLong("time"),snap(o.getJSONObject("own")),snap(o.getJSONObject("other")))

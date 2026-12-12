@@ -39,6 +39,7 @@ internal fun FrozenPaper(
     MountedPaper(snapshot.paper, snapshot.name, snapshot.finish ?: PaperFinish.SMOOTH,
         maxHeight = height, modifier = modifier, showClipper = snapshot.finish != null,
         geometry = snapshot.appearance?.geometry,
+        clipperMaterial = snapshot.appearance?.material ?: ClipperMaterial.PLASTIC,
         legacySeal = snapshot.signature.takeIf { historical && it != NO_LEGACY_SEAL }, notebook = true)
 }
 

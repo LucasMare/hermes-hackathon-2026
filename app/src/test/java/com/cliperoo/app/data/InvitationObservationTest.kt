@@ -9,10 +9,10 @@ import org.junit.Test
 
 class InvitationObservationTest {
     private val store = InMemoryFirebaseStore()
-    private fun client(uid: String) = AppController(object : LocalStore {
+    private fun client(uid: String, material: () -> ClipperMaterial = { ClipperMaterial.PLASTIC }) = AppController(object : LocalStore {
         override fun load() = LocalState()
         override fun save(state: LocalState) = Unit
-    }, DemoWellbeing(), FirebaseSocialGateway(InMemorySocialBackend(store, uid)))
+    }, DemoWellbeing(), FirebaseSocialGateway(InMemorySocialBackend(store, uid)), clipperMaterial = material)
 
     @Test fun joinConfirmAndCompleteWithoutManualReads() = runBlocking {
         withTimeout(5000) {
@@ -30,6 +30,7 @@ class InvitationObservationTest {
             val two = launch { guest.observe(guest.state.value.code!!) }
             val shown = host.state.first { it.preview?.other != null }.preview!!
             assertEquals("guest", shown.other?.userId)
+            assertNull(shown.own.appearance)
             host.confirm(shown)
             val peer = guest.state.first { it.preview?.otherConfirmed == true }.preview!!
             assertTrue(a.state.value.archive.isEmpty())
@@ -41,6 +42,47 @@ class InvitationObservationTest {
             host.observe(code)
             assertEquals(1, store.events.size)
             assertEquals(0, store.flowFor(code).subscriptionCount.value)
+        }
+    }
+
+    @Test fun bothMaterialsAndMoodsStayFrozenAcrossConsentAndArchiveReload() = runBlocking {
+        withTimeout(5000) {
+            var material = ClipperMaterial.WOODEN
+            val host = client("host") { material }
+            val guest = client("guest")
+            host.setPaperGeometry(PaperGeometry(317, 575))
+            guest.setPaperGeometry(PaperGeometry(380, 745))
+            host.session.signIn()
+            guest.session.signIn()
+            host.simulate(80)
+            guest.simulate(40)
+            host.session.create(ClipStickerOffer())
+            val code = checkNotNull(host.session.state.value.code)
+            material = ClipperMaterial.PLASTIC
+            host.setPaperGeometry(PaperGeometry(550, 227))
+            host.simulate(-80)
+            guest.session.join(code, ClipStickerOffer())
+            val ownObserver = launch { host.session.observe(code) }
+            val peerObserver = launch { guest.session.observe(code) }
+            val preview = checkNotNull(host.session.state.first { it.preview?.other != null }.preview)
+            val other = checkNotNull(preview.other)
+            assertEquals(PaperAppearance(PaperGeometry(317, 575), ClipperMaterial.WOODEN), preview.own.appearance)
+            assertEquals(PaperAppearance(PaperGeometry(380, 745), ClipperMaterial.PLASTIC), other.appearance)
+            assertEquals(ClipperMood.EXHAUSTED, preview.own.finish?.expression)
+            assertEquals(ClipperMood.RESTLESS, other.finish?.expression)
+
+            host.session.confirm(preview.copy(own = preview.own.copy(appearance = host.paperAppearance())))
+            assertFalse(checkNotNull(host.session.state.value.preview).ownConfirmed)
+            host.session.confirm(preview)
+            guest.session.confirm(checkNotNull(guest.session.state.first { it.preview?.otherConfirmed == true }.preview))
+            ownObserver.join()
+            peerObserver.join()
+            val memory = guest.state.value.archive.single()
+            assertEquals(preview.own, memory.other)
+            assertEquals(other, memory.own)
+            assertEquals(memory, LocalStateJson.decode(LocalStateJson.encode(guest.state.value)).archive.single())
+            guest.session.refreshArchive()
+            assertEquals(memory, guest.state.value.archive.single())
         }
     }
 

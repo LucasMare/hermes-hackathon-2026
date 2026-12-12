@@ -10,7 +10,8 @@ class AppController(
     private val store: LocalStore,
     val wellbeing: WellbeingGateway,
     val social: SocialGateway,
-    private val scope: CoroutineScope? = null
+    private val scope: CoroutineScope? = null,
+    private val clipperMaterial: () -> ClipperMaterial = { ClipperMaterial.PLASTIC }
 ) {
     private val demo = store.load()
     private val liveSocial = social.mode == Mode.LIVE
@@ -32,7 +33,7 @@ class AppController(
 
     private var paperGeometry: PaperGeometry? = null
     internal fun setPaperGeometry(geometry: PaperGeometry) { paperGeometry = geometry }
-    internal fun paperAppearance(): PaperAppearance? = paperGeometry?.let(::PaperAppearance)
+    internal fun paperAppearance(): PaperAppearance? = paperGeometry?.let { PaperAppearance(it, clipperMaterial()) }
 
     val session = SocialSession(social, state, ::paperAppearance) { mutable.value = it }
 

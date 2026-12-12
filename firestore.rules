@@ -112,7 +112,8 @@ service cloud.firestore {
     }
 
     function validAppearance(value) {
-      return value is map && value.keys().hasOnly(['width', 'height'])
+      return value is map && value.keys().hasOnly(['width', 'height', 'material'])
+        && value.get('material', 'plastic') in ['wood', 'plastic']
         && value.width is int && value.width >= 1 && value.width <= 550
         && value.height is int && value.height >= 80 && value.height <= 940;
     }

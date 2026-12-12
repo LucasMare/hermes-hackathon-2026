@@ -47,7 +47,18 @@ data class PaperGeometry(val width: Int, val height: Int) {
     }
 }
 
-data class PaperAppearance(val geometry: PaperGeometry)
+enum class ClipperMaterial(val wireId: String, val title: String) {
+    PLASTIC("plastic", "Plastic Clipper"),
+    WOODEN("wood", "Wooden Clipper");
+
+    val alternative get() = if (this == PLASTIC) WOODEN else PLASTIC
+
+    companion object {
+        internal fun read(id: String?) = entries.firstOrNull { it.wireId == id }
+    }
+}
+
+data class PaperAppearance(val geometry: PaperGeometry, val material: ClipperMaterial? = null)
 
 data class PaperSnapshot(
     val userId: String, val name: String, val signature: String, val paper: Paper,

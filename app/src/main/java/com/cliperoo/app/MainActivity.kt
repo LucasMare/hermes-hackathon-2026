@@ -24,6 +24,7 @@ import com.cliperoo.app.ui.AppStartup
 import com.cliperoo.app.ui.BrandedStartup
 import com.cliperoo.app.ui.CliperooApp
 import com.cliperoo.app.ui.startupLaunch
+import com.cliperoo.app.ui.components.ClipperAppearance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,7 +59,9 @@ class CliperooModel(private val app: Application) : AndroidViewModel(app) {
                         liveUsage = if (usage == Mode.LIVE) AndroidWellbeingGateway(app) else null,
                         liveSocial = if (social == Mode.LIVE) FirebaseSocialGateway.create(app) else null
                     )
-                    AppController(graph.store, graph.wellbeing, graph.social, viewModelScope)
+                    AppController(graph.store, graph.wellbeing, graph.social, viewModelScope) {
+                        ClipperAppearance.read(app)
+                    }
                 })
             } catch (cancelled: CancellationException) {
                 throw cancelled

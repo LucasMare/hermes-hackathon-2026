@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.cliperoo.app.core.ClipperMaterial
 import com.cliperoo.app.core.photoSeal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

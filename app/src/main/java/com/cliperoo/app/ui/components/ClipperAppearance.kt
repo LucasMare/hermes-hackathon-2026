@@ -4,14 +4,7 @@ import android.content.Context
 import androidx.annotation.DrawableRes
 import com.cliperoo.app.R
 import com.cliperoo.app.core.ClipperMood
-
-enum class ClipperMaterial(val title: String) {
-    PLASTIC("Plastic Clipper"),
-    WOODEN("Wooden Clipper");
-
-    val alternative: ClipperMaterial
-        get() = if (this == PLASTIC) WOODEN else PLASTIC
-}
+import com.cliperoo.app.core.ClipperMaterial
 
 internal object ClipperAppearance {
     private const val MATERIAL = "clipper_material"
