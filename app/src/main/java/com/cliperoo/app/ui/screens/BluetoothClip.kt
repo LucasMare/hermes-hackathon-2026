@@ -42,7 +42,6 @@ internal fun BluetoothClip(controller: AppController, owner: String, displayName
     var allowedAdvertise by remember { mutableStateOf(context.hasBlePermissions(true)) }
     var stage by remember(retry) { mutableStateOf("Looking for a Clipper…") }
     var hint by remember(retry) { mutableStateOf<String?>(null) }
-    var pendingToken by remember(retry) { mutableStateOf<NearbyToken?>(null) }
     val permissions = remember { (blePermissions(true).asList() + blePermissions(false)).distinct().toTypedArray() }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         running = true
@@ -52,10 +51,11 @@ internal fun BluetoothClip(controller: AppController, owner: String, displayName
         resumed = true
         onPauseOrDispose { resumed = false }
     }
-    LaunchedEffect(allowed, running, resumed, retry, resetEpoch, controller) {
+    LaunchedEffect(allowed, running, resumed, retry, id, name, controller) {
         if (!allowed || !running || !resumed) return@LaunchedEffect
         val radio = NearbyDiscovery(context, name, participants)
         val start = SystemClock.elapsedRealtime()
+        var pendingToken: NearbyToken? = null
         var reversed = false
         var transport: BleInvitation? = null
         var hostBeacon: NearbyBeacon? = null
@@ -83,6 +83,7 @@ internal fun BluetoothClip(controller: AppController, owner: String, displayName
             while (true) {
                 val now = SystemClock.elapsedRealtime()
                 val status = session.state.value
+                if (status.profileId != owner) break
                 if (status.preview?.other != null || status.completed || now - start >= NearbyTiming.DISCOVERY_MS) {
                     if (status.preview?.other == null && !status.completed) {
                         stage = "Couldn’t connect"
@@ -244,7 +245,6 @@ internal fun BluetoothClip(controller: AppController, owner: String, displayName
         } finally {
             stopLink()
             radio.close()
-            pendingToken = null
         }
         if (session.state.value.preview?.other == null && !session.state.value.completed) {
             stage = "Couldn’t connect"

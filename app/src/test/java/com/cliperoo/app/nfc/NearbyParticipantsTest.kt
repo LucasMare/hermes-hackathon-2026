@@ -21,6 +21,17 @@ class NearbyParticipantsTest {
         assertTrue(rows.first().eligible)
     }
 
+    @Test fun renameUpdatesSameRowAndNamelessPacketsCannotKeepOldNameForever() {
+        val peer = NearbyBeacon(2, canHost = true)
+        cache.observe(NearbyBeacon(1, canHost = true), "self", "Local name", 0)
+        cache.observe(peer, "peer", "Old name", 1)
+        cache.observe(peer, "peer", "New name", 100)
+        cache.observe(peer, "peer", null, 25_000)
+        assertEquals("New name", cache.snapshot(25_000).single().displayName)
+        assertNull(cache.snapshot(30_101).single().displayName)
+        assertTrue(cache.snapshot(55_001).isEmpty())
+    }
+
     @Test fun changedBeaconOnTheSameEndpointRetiresTheOldRowAndIgnoresDelayedPackets() {
         val old = NearbyBeacon(2, canHost = true)
         val replacement = old.copy(id = 9)

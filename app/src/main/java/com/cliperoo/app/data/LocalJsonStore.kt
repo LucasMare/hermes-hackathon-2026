@@ -1,17 +1,40 @@
 package com.cliperoo.app.data
 import android.content.Context
 import com.cliperoo.app.core.*
+import com.cliperoo.app.wellbeing.wellbeingAccount
+import com.cliperoo.app.wellbeing.wellbeingPrefs
 import org.json.JSONArray
 import org.json.JSONObject
 
-class LocalJsonStore(context: Context) : LocalStore {
+class LocalJsonStore(private val context: Context) : LocalStore {
     private val prefs = context.getSharedPreferences("cliperoo_local_v1", Context.MODE_PRIVATE)
     override fun load(): LocalState {
         val raw = prefs.getString("state", null) ?: return LocalState().also(::save)
-        return LocalStateJson.decode(raw)
+        val legacy = LocalStateJson.decode(raw)
+        val account = wellbeingAccount(context)
+        val base = context.getSharedPreferences(APPS_FILE, Context.MODE_PRIVATE)
+        if (!base.contains(APPS_KEY)) base.edit().putStringSet(APPS_KEY, legacy.selectedApps).apply()
+        val scoped = if (awaitingFirstAccount(account)) base else wellbeingPrefs(context, APPS_FILE, account)
+        return legacy.copy(selectedApps = scoped.getStringSet(APPS_KEY, emptySet()).orEmpty().toSet())
     }
     override fun save(state: LocalState) {
         prefs.edit().putString("state", LocalStateJson.encode(state)).apply()
+    }
+
+    override fun saveSelectedApps(state: LocalState) {
+        val account = wellbeingAccount(context)
+        val scoped = if (awaitingFirstAccount(account)) context.getSharedPreferences(APPS_FILE, Context.MODE_PRIVATE)
+            else wellbeingPrefs(context, APPS_FILE, account)
+        scoped.edit().putStringSet(APPS_KEY, state.selectedApps).apply()
+        save(state)
+    }
+
+    private fun awaitingFirstAccount(account: String) = account == "signed-out" &&
+        !context.getSharedPreferences("cliperoo_wellbeing_identity", Context.MODE_PRIVATE).contains("legacy-owner")
+
+    private companion object {
+        const val APPS_FILE = "cliperoo_selected_apps"
+        const val APPS_KEY = "packages"
     }
 }
 

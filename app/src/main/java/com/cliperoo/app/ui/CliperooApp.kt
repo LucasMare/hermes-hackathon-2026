@@ -63,6 +63,12 @@ import com.cliperoo.app.ui.screens.ArchiveScreen
 import com.cliperoo.app.ui.screens.ClipScreen
 import com.cliperoo.app.ui.screens.HomeScreen
 import com.cliperoo.app.ui.screens.OnboardingScreen
+import com.cliperoo.app.ui.screens.PrivacyScreen
+import com.cliperoo.app.ui.screens.WelcomeActivation
+import com.cliperoo.app.wellbeing.AlertOptions
+import com.cliperoo.app.wellbeing.HabitMonitorService
+import com.cliperoo.app.wellbeing.LivingClipperPreference
+import androidx.core.content.ContextCompat
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.CliperooTheme
 import kotlinx.coroutines.launch
@@ -100,8 +106,23 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     var showOnboarding by rememberSaveable {
         mutableStateOf(!settings.getBoolean(welcomeKey, false))
     }
-    fun finishWelcome() {
-        settings.edit().putBoolean(welcomeKey, true).apply()
+    var showPrivacy by rememberSaveable { mutableStateOf(false) }
+    var startFailure by rememberSaveable { mutableStateOf(false) }
+    fun finishWelcome(apps: Set<String>, activation: WelcomeActivation) {
+        controller.selectApps(apps, refreshUsage = activation.monitor)
+        if (controller.wellbeing.mode == Mode.LIVE) {
+            LivingClipperPreference.set(context, activation.living)
+            AlertOptions.read(context).copy(
+                enabled = activation.living || activation.reminders,
+                nativeReminders = activation.reminders,
+            ).save(context)
+            if (activation.monitor && !HabitMonitorService.running) {
+                startFailure = runCatching {
+                    ContextCompat.startForegroundService(context, android.content.Intent(context, HabitMonitorService::class.java))
+                }.isFailure
+            }
+        }
+        settings.edit().putBoolean(welcomeKey, true).putBoolean("habits_enabled", activation.monitor).apply()
         showOnboarding = false
     }
     var clipReturn by rememberSaveable { mutableStateOf(CliperooTab.HOME) }
@@ -140,11 +161,23 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
         if (showOnboarding) {
             Scaffold(containerColor = CliperooColors.DeskBackground) { padding ->
                 OnboardingScreen(
+                    live = controller.wellbeing.mode == Mode.LIVE,
+                    initialApps = state.selectedApps,
                     onFinish = ::finishWelcome,
                     modifier = Modifier.padding(padding)
                 )
             }
+        } else if (showPrivacy) {
+            androidx.activity.compose.BackHandler { showPrivacy = false }
+            Scaffold(containerColor = CliperooColors.DeskBackground) { padding ->
+                PrivacyScreen({ showPrivacy = false }, Modifier.padding(padding))
+            }
         } else {
+            if (startFailure) AlertDialog(
+                onDismissRequest = { startFailure = false },
+                text = { Text("Android could not start faster habit checks. You can try again in Settings.") },
+                confirmButton = { TextButton({ startFailure = false }) { Text("OK") } },
+            )
             val activeTab = CliperooTab.entries.firstOrNull { it.name == currentTab } ?: CliperooTab.HOME
 
             fun moveTo(target: CliperooTab) {
@@ -310,7 +343,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     CliperooTab.DEVELOPER -> DeveloperTools(controller) { requestTabChange(CliperooTab.APPS) }
                                     CliperooTab.APPS -> AppsScreen(
                                         onDeveloper = { requestTabChange(CliperooTab.DEVELOPER) },
-                                        onPrivacy = { showOnboarding = true },
+                                        onPrivacy = { showPrivacy = true },
                                         state = state,
                                         controller = controller
                                     )

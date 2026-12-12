@@ -1,7 +1,11 @@
 package com.cliperoo.app.core
 
 /** Local demo persistence. Live social data is owned by SocialGateway. */
-interface LocalStore { fun load(): LocalState; fun save(state: LocalState) }
+interface LocalStore {
+    fun load(): LocalState
+    fun save(state: LocalState)
+    fun saveSelectedApps(state: LocalState) = save(state)
+}
 interface WellbeingGateway {
     val mode: Mode
     fun read(selectedApps: Set<String>, previous: WellbeingState): WellbeingState

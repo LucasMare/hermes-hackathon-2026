@@ -22,8 +22,8 @@ class AppController(
         wellbeing = if (liveUsage) WellbeingState(available = false) else demo.wellbeing
     ))
     val state = mutable.asStateFlow()
-    private fun update(s: LocalState) {
-        store.save(s.copy(
+    private fun update(s: LocalState, save: (LocalState) -> Unit = store::save) {
+        save(s.copy(
             profile = if (liveSocial) demo.profile else s.profile,
             archive = if (liveSocial) demo.archive else s.archive,
             wellbeing = if (liveUsage) demo.wellbeing else s.wellbeing
@@ -35,7 +35,10 @@ class AppController(
     internal fun setPaperGeometry(geometry: PaperGeometry) { paperGeometry = geometry }
     internal fun paperAppearance(): PaperAppearance? = paperGeometry?.let { PaperAppearance(it, clipperMaterial()) }
 
-    val session = SocialSession(social, state, ::paperAppearance) { mutable.value = it }
+    val session = SocialSession(social, state, ::paperAppearance) { next ->
+        mutable.value = if (next.profile.id == state.value.profile.id) next
+            else next.copy(selectedApps = store.load().selectedApps)
+    }
 
     private val draft = MutableStateFlow<Profile?>(null)
     val paperDraft = draft.asStateFlow()
@@ -79,11 +82,15 @@ class AppController(
         val profile = draft.value ?: return
         applyProfileEdit(profile.copy(paper = profile.paper.copy(baseColor = value.validPaperColor())))
     }
-    fun toggleApp(id: String) {
+    fun toggleApp(id: String, refreshUsage: Boolean = true) {
         val s = state.value
         val apps = if (id in s.selectedApps) s.selectedApps - id else s.selectedApps + id
-        update(s.copy(selectedApps = apps))
-        if (liveUsage) refresh()
+        selectApps(apps, refreshUsage)
+    }
+
+    internal fun selectApps(apps: Set<String>, refreshUsage: Boolean) {
+        update(state.value.copy(selectedApps = apps), store::saveSelectedApps)
+        if (liveUsage && refreshUsage) refresh()
     }
     fun toggleSticker(id: String) {
         if(id !in stickerCatalog) return

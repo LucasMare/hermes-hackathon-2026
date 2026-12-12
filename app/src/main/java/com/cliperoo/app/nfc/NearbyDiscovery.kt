@@ -109,7 +109,7 @@ internal class NearbyDiscovery(
     val canAdvertise get() = advertiser != null && !advertiseFailed
     val canScan get() = scanner != null && !scanFailed
 
-    private fun scanCallback() = object : ScanCallback() {
+    private fun scanCallback(startedAt: Long) = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val beacon = NearbyBeacon.decode(result.scanRecord?.getManufacturerSpecificData(DISCOVERY_MARKER)) ?: return
             handler.post {
@@ -117,6 +117,7 @@ internal class NearbyDiscovery(
                     val now = SystemClock.elapsedRealtime()
                     val reported = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(result.timestampNanos)
                     val observed = if (reported > 0) minOf(reported, now) else now
+                    if (observed < startedAt || now - observed > NearbyTiming.AVAILABLE_MS) return@post
                     participants.observe(beacon, result.device,
                         readNearbyName(result.scanRecord?.getManufacturerSpecificData(DISCOVERY_NAME_MARKER)), observed)
                 }
@@ -141,7 +142,7 @@ internal class NearbyDiscovery(
             return
         }
         try {
-            val callback = scanCallback()
+            val callback = scanCallback(SystemClock.elapsedRealtime())
             scan = callback
             scanner.startScan(listOf(ScanFilter.Builder()
                 .setManufacturerData(DISCOVERY_MARKER, byteArrayOf(0x43, 0x4c, 1)).build()),
@@ -167,6 +168,13 @@ internal class NearbyDiscovery(
         advertised = data
         if (data == null || !canAdvertise || closed) return
         val callback = object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                handler.post {
+                    // Android may acknowledge a pending start after it was retired.
+                    if (closed || scout !== this) runCatching { advertiser?.stopAdvertising(this) }
+                }
+            }
+
             override fun onStartFailure(errorCode: Int) {
                 handler.post {
                     if (!closed && scout === this) {
@@ -180,7 +188,8 @@ internal class NearbyDiscovery(
         runCatching {
             advertiser?.startAdvertising(
                 AdvertiseSettings.Builder().setConnectable(false)
-                    .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(),
+                    .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                    .setTimeout(NearbyTiming.DISCOVERY_MS.toInt()).build(),
                 nearbyAdvertisement(data), AdvertiseData.Builder().addNearbyName(name).build(), callback
             )
         }.onFailure { advertiseFailed = true }

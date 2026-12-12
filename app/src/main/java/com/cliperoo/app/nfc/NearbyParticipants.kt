@@ -45,7 +45,7 @@ internal data class NearbyParticipant<T>(
 
 /** Owned by one Clip-it visit. The endpoint is only useful for a fresh local link. */
 internal class NearbyParticipants<T>(private val localId: Long) {
-    private data class Entry<T>(val peer: NearbyParticipant<T>, val position: Long)
+    private data class Entry<T>(val peer: NearbyParticipant<T>, val position: Long, val namedAt: Long?)
     private val peers = mutableMapOf<Long, Entry<T>>()
     private val retired = linkedMapOf<Long, Long>()
     private var nextPosition = 0L
@@ -66,8 +66,10 @@ internal class NearbyParticipants<T>(private val localId: Long) {
             retired[replaced.peer.id] = seenAt
         }
         if (old == null && peers.size >= 24) return
-        val peer = NearbyParticipant(beacon, endpoint, name ?: old?.peer?.displayName, seenAt)
-        peers[beacon.id] = Entry(peer, old?.position ?: replaced?.position ?: nextPosition++)
+        val sameEndpoint = old?.takeIf { it.peer.endpoint == endpoint }
+        val peer = NearbyParticipant(beacon, endpoint, name ?: sameEndpoint?.peer?.displayName, seenAt)
+        peers[beacon.id] = Entry(peer, old?.position ?: replaced?.position ?: nextPosition++,
+            if (name != null) seenAt else sameEndpoint?.namedAt)
     }
 
     private fun expire(now: Long) {
@@ -77,14 +79,15 @@ internal class NearbyParticipants<T>(private val localId: Long) {
 
     fun snapshot(now: Long): List<NearbyParticipant<T>> {
         expire(now)
-        return peers.values.sortedBy { it.position }.map { (peer) ->
+        return peers.values.sortedBy { it.position }.map { (peer, _, namedAt) ->
             val age = now - peer.lastSeen
             val availability = when {
                 age <= NearbyTiming.AVAILABLE_MS -> NearbyAvailability.AVAILABLE
                 age <= NearbyTiming.RECONNECTING_MS -> NearbyAvailability.RECONNECTING
                 else -> NearbyAvailability.UNAVAILABLE
             }
-            peer.copy(availability = availability,
+            peer.copy(displayName = peer.displayName.takeIf { namedAt != null && now - namedAt <= NearbyTiming.RETAIN_MS },
+                availability = availability,
                 eligible = availability == NearbyAvailability.AVAILABLE && peer.beacon.availableTo(localId))
         }
     }

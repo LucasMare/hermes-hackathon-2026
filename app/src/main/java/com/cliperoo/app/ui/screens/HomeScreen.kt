@@ -115,8 +115,10 @@ internal fun HomeScreen(
                 Text("Clip-it", color = DeskInk, style = MaterialTheme.typography.labelLarge)
             }
         }
-        TextButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp),
-            colors = ButtonDefaults.textButtonColors(contentColor = DeskInk)) { Text("Settings") }
+        IconButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp).size(48.dp)) {
+            Icon(androidx.compose.ui.res.painterResource(com.cliperoo.app.R.drawable.ic_settings_outline),
+                contentDescription = "Settings", tint = DeskInk)
+        }
         modeLabel?.let {
             Text(it, Modifier.align(Alignment.TopCenter).padding(top = 10.dp), color = DeskInk,
                 style = MaterialTheme.typography.labelSmall)

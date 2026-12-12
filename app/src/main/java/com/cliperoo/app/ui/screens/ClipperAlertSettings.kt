@@ -52,7 +52,7 @@ internal fun ClipperAlertSettings(live: Boolean) {
                     val choose = {
                         living = index == 0
                         LivingClipperPreference.set(context, living)
-                        update(options.copy(enabled = index != 2))
+                        update(options.copy(enabled = index != 2, nativeReminders = index != 2))
                         if (living && !overlayGranted) explainOverlay = true
                     }
                     Row(Modifier.fillMaxWidth().selectable(selected == index, role = Role.RadioButton, onClick = choose)
@@ -70,6 +70,10 @@ internal fun ClipperAlertSettings(live: Boolean) {
                 TextButton({ request.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Request notification permission") }
             }
             if (options.enabled) {
+                if (living) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Contextual Android notifications", Modifier.weight(1f))
+                    Switch(options.nativeReminders, { update(options.copy(nativeReminders = it)) })
+                }
                 if (living) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Questions in Clipper’s speech cloud", Modifier.weight(1f))
                     Switch(options.intentionality, { update(options.copy(intentionality = it)) })
@@ -96,7 +100,10 @@ internal fun ClipperAlertSettings(live: Boolean) {
                 } else {
                     val intent = android.content.Intent(context, HabitMonitorService::class.java)
                     feedback = runCatching { androidx.core.content.ContextCompat.startForegroundService(context, intent) }
-                        .fold({ "Monitoring requested" }, { "Android could not start monitoring" })
+                        .fold({
+                            context.getSharedPreferences("cliperoo_ui", 0).edit().putBoolean("habits_enabled", true).apply()
+                            "Monitoring requested"
+                        }, { "Android could not start monitoring" })
                 }
             }) { Text("Start faster habit checks") }
             TextButton(onClick = {

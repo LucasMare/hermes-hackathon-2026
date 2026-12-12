@@ -56,6 +56,7 @@ class AndroidInstalledAppCatalog(
                 packageName = pkg,
                 displayName = label,
                 isInstalled = true,
+                isLaunchable = true,
                 isSuggestedDistractor = pkg in COMMON_DISTRACTING_PACKAGES,
             )
         }

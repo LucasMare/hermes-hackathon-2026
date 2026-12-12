@@ -13,6 +13,7 @@ data class AlertOptions(
     val intentionality: Boolean = true,
     val wellbeing: Boolean = true,
     val companion: Boolean = true,
+    val nativeReminders: Boolean = true,
 ) {
     fun permits(live: Boolean, granted: Boolean, hour: Int) =
         live && enabled && granted && !(quietNights && (hour >= 22 || hour < 8))
@@ -21,7 +22,7 @@ data class AlertOptions(
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putBoolean("enabled", enabled).putBoolean("quiet", quietNights)
             .putBoolean("intention", intentionality).putBoolean("wellbeing", wellbeing)
-            .putBoolean("companion", companion).apply()
+            .putBoolean("companion", companion).putBoolean("nativeReminders", nativeReminders).apply()
         schedule(context)
     }
 
@@ -53,7 +54,7 @@ data class AlertOptions(
             val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             return AlertOptions(prefs.getBoolean("enabled", false), prefs.getBoolean("quiet", true),
                 prefs.getBoolean("intention", true), prefs.getBoolean("wellbeing", true),
-                prefs.getBoolean("companion", !prefs.contains("enabled")))
+                prefs.getBoolean("companion", !prefs.contains("enabled")), prefs.getBoolean("nativeReminders", true))
         }
     }
 }

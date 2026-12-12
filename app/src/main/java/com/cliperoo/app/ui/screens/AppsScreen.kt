@@ -77,7 +77,8 @@ fun AppsScreen(
         if (chooseApps) options.forEach { app ->
             val selected = app.id in state.selectedApps
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(role = Role.Checkbox) { controller.toggleApp(app.id) },
+                .clickable(role = Role.Checkbox) { controller.toggleApp(app.id, refreshUsage = context.getSharedPreferences("cliperoo_ui", 0)
+                    .getBoolean("habits_enabled", true)) },
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(app.name, Modifier.weight(1f))
                 Checkbox(selected, onCheckedChange = null)

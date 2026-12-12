@@ -181,11 +181,17 @@ internal class BleInvitation(
         }
         progress("Start legacy advertising", "Starting Bluetooth advertising…")
         val callback = object : AdvertiseCallback() {
-            override fun onStartSuccess(settings: AdvertiseSettings?) = enqueue {
-                if (!hostStartup.advertisingResult(true)) return@enqueue
-                record("onStartSuccess mode=${settings?.mode} connectable=${settings?.isConnectable}")
-                progress("Advertising", "Hosting nearby over Bluetooth.")
-                ready()
+            override fun onStartSuccess(settings: AdvertiseSettings?) {
+                main.post {
+                    if (!attempt.isCurrent) {
+                        runCatching { advertiser.stopAdvertising(this) }
+                        return@post
+                    }
+                    if (!hostStartup.advertisingResult(true)) return@post
+                    record("onStartSuccess mode=${settings?.mode} connectable=${settings?.isConnectable}")
+                    progress("Advertising", "Hosting nearby over Bluetooth.")
+                    ready()
+                }
             }
 
             override fun onStartFailure(code: Int) = enqueue {
@@ -201,7 +207,8 @@ internal class BleInvitation(
             .setIncludeDeviceName(false).setIncludeTxPowerLevel(false).addNearbyName(nearbyName).build()
         attempt.own("advertising callback") { advertiser.stopAdvertising(callback) }
         val settings = AdvertiseSettings.Builder().setConnectable(true)
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build()
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setTimeout(if (beacon != null) NearbyTiming.DISCOVERY_MS.toInt() else 0).build()
         if (beacon == null) advertiser.startAdvertising(settings, payload, callback)
         else advertiser.startAdvertising(settings, nearbyAdvertisement(beacon), payload, callback)
     }
