@@ -83,14 +83,15 @@ class AppController(
     fun toggleSticker(id: String) {
         if(id !in stickerCatalog) return
         val profile = editableProfile(); val p = profile.paper; val n = p.stickers.size
-        if (p.full && p.stickers.none { it.id == id }) return
         val next=if(p.stickers.any { it.id==id }) p.stickers.filterNot { it.id==id } else p.stickers+Sticker(id, .12f+(n%3)*.32f, .22f+(n/3)*.24f, if(n%2==0) -8f else 8f)
-        applyProfileEdit(profile.copy(paper = p.copy(stickers = next)))
+        val updated = p.copy(stickers = next)
+        if (PaperCapacity.fits(updated)) applyProfileEdit(profile.copy(paper = updated))
     }
     internal fun placeReceivedSticker(id: String): Boolean {
         val profile = draft.value?.takeIf { it.id == state.value.profile.id } ?: return false
         if (profile.paper.stickers.any { it.id == id }) return true
-        if (id !in stickerCatalog || profile.paper.full) return false
+        if (id !in stickerCatalog || !PaperCapacity.fits(profile.paper.copy(
+                stickers = profile.paper.stickers + Sticker(id, .5f, .5f)))) return false
         toggleSticker(id)
         return true
     }
@@ -100,12 +101,18 @@ class AppController(
         val paper = profile.paper
         val nx = x.coerceIn(0f, 1f)
         val ny = y.coerceIn(0f, 1f)
+        val stickerIndex = if (id.startsWith("sticker:")) id.substringAfter(':').toIntOrNull()
+            else paper.stickers.indexOfFirst { it.id == id }
+        val photoIndex = if (id.startsWith("photo:")) id.substringAfter(':').toIntOrNull()
+            else paper.photos.indexOfFirst { it.image.id == id }
         applyProfileEdit(profile.copy(paper = paper.copy(
-            stickers = paper.stickers.map {
-                if (it.id == id) it.copy(x = nx, y = ny, rotation = rotation ?: it.rotation, scale = scale ?: it.scale) else it
+            stickers = paper.stickers.mapIndexed { index, sticker ->
+                if (index == stickerIndex) sticker.copy(x = nx, y = ny, rotation = rotation ?: sticker.rotation,
+                    scale = scale ?: sticker.scale) else sticker
             },
-            photos = paper.photos.map {
-                if (it.image.id == id) it.copy(x = nx, y = ny, rotation = rotation ?: it.rotation, scale = scale ?: it.scale) else it
+            photos = paper.photos.mapIndexed { index, photo ->
+                if (index == photoIndex) photo.copy(x = nx, y = ny, rotation = rotation ?: photo.rotation,
+                    scale = scale ?: photo.scale) else photo
             }
         )))
     }
@@ -113,23 +120,31 @@ class AppController(
     fun placePhoto(photo: PhotoSticker, asSeal: Boolean = false): Boolean {
         val profile = editableProfile()
         val current = profile.paper.photos
-        val others = current.filterNot { it.image == photo.image }
-        if (others.size >= PhotoSticker.MAX_COUNT || others.size + profile.paper.stickers.size >= 8) return false
-        val photos = when {
-            asSeal -> listOf(photo) + others
-            current.size == others.size -> current + photo
-            else -> current.map { if (it.image == photo.image) photo else it }
-        }
-        applyProfileEdit(profile.copy(paper = profile.paper.copy(photos = photos),
-            signature = if (asSeal) PhotoSticker.SIGNATURE else profile.signature))
+        val photos = if (asSeal) listOf(photo) + current.filterNot { it.image == photo.image } else current + photo
+        val updated = profile.paper.copy(photos = photos)
+        if (!PaperCapacity.fits(updated)) return false
+        applyProfileEdit(profile.copy(paper = updated, signature = if (asSeal) PhotoSticker.SIGNATURE else profile.signature))
         return true
     }
 
     fun removePhoto(image: StickerImage) {
-        val p = editableProfile()
-        val photos = p.paper.photos.filterNot { it.image == image }
-        val signature = if (p.paper.photoSeal(p.signature) == image) "moon" else p.signature
-        applyProfileEdit(p.copy(signature = signature, paper = p.paper.copy(photos = photos)))
+        removePaperPlacement(photoPlacementKey(editableProfile().paper.photos.indexOfFirst { it.image == image }))
+    }
+
+    internal fun removePaperPlacement(id: String) {
+        val profile = editableProfile()
+        val paper = profile.paper
+        val index = id.substringAfter(':').toIntOrNull() ?: return
+        val updated = when {
+            id.startsWith("photo:") && index in paper.photos.indices ->
+                paper.copy(photos = paper.photos.filterIndexed { i, _ -> i != index })
+            id.startsWith("sticker:") && index in paper.stickers.indices ->
+                paper.copy(stickers = paper.stickers.filterIndexed { i, _ -> i != index })
+            else -> return
+        }
+        val signature = if (profile.signature == PhotoSticker.SIGNATURE &&
+            (updated.photos.isEmpty() || paper.photos.firstOrNull() != updated.photos.firstOrNull())) "moon" else profile.signature
+        applyProfileEdit(profile.copy(signature = signature, paper = updated))
     }
 
     private val reads = Mutex()

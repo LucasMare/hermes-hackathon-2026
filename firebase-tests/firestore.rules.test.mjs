@@ -519,3 +519,53 @@ test('V4 offers can only change on the caller’s frozen Paper and invalidate pr
   assert.deepEqual((await getDoc(event(bob))).data().creatorSnapshot.gift, gift);
   await assertFails(getDoc(event(stranger)));
 });
+
+test('packed Papers cap bytes, validate references and freeze two large Papers atomically', async () => {
+  const code = 'ABCDEFGHJKMNPQ23';
+  const alice = testEnv.authenticatedContext('alice').firestore();
+  const bob = testEnv.authenticatedContext('bob').firestore();
+  const stranger = testEnv.authenticatedContext('stranger').firestore();
+  const create = snap => setDoc(doc(alice, 'clipInvitations', code), openInviteDoc(code, 'alice', snap));
+  const assetKeys = Array.from({length: 14}, (_, i) => String.fromCharCode(97+i));
+  const assetLengths = '32768'.repeat(13) + '24576';
+  const assetBytes = Bytes.fromUint8Array(new Uint8Array(450560));
+  const record = '050000500010000180000';
+  const photoRefs = Array.from({length: 40}, (_, i) => assetKeys[i % 14]);
+  const paper = {style: 'grid', baseColor: '#FFE0B6', stickers: [],
+    packed: {assetKeys, assetBytes, assetLengths, photoRefs, photoPos: record.repeat(40),
+      stickerRefs: Array(24).fill('star'), stickerPos: '030000800010000360000'.repeat(24)}};
+  const aliceSnap = {userId: 'alice', name: 'Alice', paper, signature: 'none', gift: {kind: 'PHOTO', index: 39}};
+  const bobSnap = {userId: 'bob', name: 'Bob', paper, signature: 'none', finish: 'FOLDED'};
+  const withPack = changes => ({...aliceSnap, paper: {...paper, packed: {...paper.packed, ...changes}}});
+  await assertFails(create(withPack({photoRefs: [...photoRefs.slice(0,39), 'z']})));
+  await assertFails(create(withPack({photoPos: '99999' + paper.packed.photoPos.slice(5)})));
+  await assertFails(create(withPack({photoPos: paper.packed.photoPos.slice(1)})));
+  await assertFails(create(withPack({assetBytes: Bytes.fromUint8Array(new Uint8Array(450561))})));
+  await assertFails(create(withPack({assetBytes: 'not bytes'})));
+  await assertFails(create(withPack({assetLengths: '00000'+assetLengths.slice(5)})));
+  await assertFails(create(withPack({stickerRefs: Array(25).fill('star'), stickerPos: record.repeat(25)})));
+  await assertFails(create({...aliceSnap, gift: {kind: 'PHOTO', index: 40}}));
+  await assertSucceeds(setDoc(doc(alice, 'users', 'alice'), {
+    uid: 'alice', name: 'Alice', paper, signature: 'none', createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+  }));
+  await assertFails(getDoc(doc(stranger, 'users', 'alice')));
+  await assertSucceeds(create(aliceSnap));
+  const guest = doc(bob, 'clipInvitations', code);
+  await assertSucceeds(updateDoc(guest, {
+    joinerUid: 'bob', joinerSnapshot: bobSnap, participantUids: arrayUnion('bob'), status: 'JOINED'
+  }));
+  await assertSucceeds(updateDoc(doc(alice, 'clipInvitations', code), {creatorConfirmed: true}));
+  await assertSucceeds(runTransaction(bob, async tx => {
+    await tx.get(guest);
+    tx.update(guest, {status: 'COMPLETED', joinerConfirmed: true, completedAt: serverTimestamp()});
+    tx.set(doc(bob, 'clipEvents', code), {id: code, invitationId: code, participantUids: ['alice', 'bob'],
+      creatorSnapshot: aliceSnap, joinerSnapshot: bobSnap, signatureIds: ['none', 'none'],
+      createdAt: serverTimestamp()});
+  }));
+  const memory = (await assertSucceeds(getDoc(doc(alice, 'clipEvents', code)))).data();
+  assert.equal(memory.creatorSnapshot.paper.packed.photoRefs.length, 40);
+  assert.equal(memory.creatorSnapshot.gift.index, 39);
+  assert.equal(memory.joinerSnapshot.finish, 'FOLDED');
+  await assertFails(getDoc(doc(stranger, 'clipEvents', code)));
+  await assertFails(updateDoc(doc(alice, 'clipEvents', code), {'creatorSnapshot.gift.index': 0}));
+});

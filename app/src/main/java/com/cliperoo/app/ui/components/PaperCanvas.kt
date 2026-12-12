@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cliperoo.app.core.Paper
+import com.cliperoo.app.core.photoPlacementKey
+import com.cliperoo.app.core.stickerPlacementKey
 import com.cliperoo.app.core.PaperFinish
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
@@ -141,9 +143,8 @@ fun PaperSheet(
         append(paperStyleLabel(paper.style))
         append(" paper")
         if (!ownerName.isNullOrBlank()) append(" belonging to $ownerName")
-        if (paper.stickers.isNotEmpty()) {
-            append(", with ${paper.stickers.size} stickers")
-        }
+        val count = paper.stickers.size + paper.photos.size
+        if (count > 0) append(", with $count stickers")
         if (signatureId != null) {
             append(", signed with ${stickerLabel(signatureId)}")
         }
@@ -191,8 +192,10 @@ fun PaperSheet(
                     .fillMaxSize()
                     .padding(if (compact) 10.dp else 14.dp)
                     .paperStickerGestures(
-                        paper.stickers.filter { it.id in stickerCatalog } + paper.photos.map {
-                            Sticker(it.image.id, it.x, it.y, it.rotation, it.scale)
+                        paper.stickers.mapIndexedNotNull { index, sticker ->
+                            sticker.takeIf { it.id in stickerCatalog }?.copy(id = stickerPlacementKey(index))
+                        } + paper.photos.mapIndexed { index, photo ->
+                            Sticker(photoPlacementKey(index), photo.x, photo.y, photo.rotation, photo.scale)
                         }, selectedStickerId, stickerSize, onStickerTap, onStickerTransform
                     )
             ) {
@@ -224,7 +227,7 @@ fun PaperSheet(
                 }
 
                 // Normalized travel is the space left after accounting for the sticker footprint.
-                paper.stickers.forEach { sticker -> androidx.compose.runtime.key(sticker.id) {
+                paper.stickers.forEachIndexed { index, sticker -> androidx.compose.runtime.key(stickerPlacementKey(index)) {
                     val emoji = stickerCatalog[sticker.id].orEmpty()
                     if (emoji.isNotEmpty()) {
                         val edge = (stickerSize * sticker.scale).coerceAtMost(minOf(innerW, innerH) * .65f)
@@ -232,18 +235,18 @@ fun PaperSheet(
                         val travelH = (innerH - edge).coerceAtLeast(1.dp)
                         DieCutStickerBadge(
                             emoji, stickerLabel(sticker.id), sticker.rotation, edge,
-                            stickerEmojiSize.value * sticker.scale, selectedStickerId == sticker.id, 1f,
-                            onStickerTap?.let { { it(sticker) } },
+                            stickerEmojiSize.value * sticker.scale, selectedStickerId == stickerPlacementKey(index), 1f,
+                            onStickerTap?.let { { it(sticker.copy(id = stickerPlacementKey(index))) } },
                             Modifier.offset(x = travelW * sticker.x, y = travelH * sticker.y)
                         )
                     }
                 } }
-                paper.photos.forEach { photo -> androidx.compose.runtime.key(photo.image.id) {
+                paper.photos.forEachIndexed { index, photo -> androidx.compose.runtime.key(photoPlacementKey(index)) {
                     val edge = (stickerSize * photo.scale).coerceAtMost(minOf(innerW, innerH) * .65f)
-                    val selected = selectedStickerId == photo.image.id
+                    val selected = selectedStickerId == photoPlacementKey(index)
                     val travelW = (innerW - edge).coerceAtLeast(1.dp)
                     val travelH = (innerH - edge).coerceAtLeast(1.dp)
-                    val placement = Sticker(photo.image.id, photo.x, photo.y, photo.rotation, photo.scale)
+                    val placement = Sticker(photoPlacementKey(index), photo.x, photo.y, photo.rotation, photo.scale)
                     val position = Modifier.offset(x = travelW * photo.x, y = travelH * photo.y).size(edge)
                         .rotate(photo.rotation)
                     PhotoBadge(photo.image, position

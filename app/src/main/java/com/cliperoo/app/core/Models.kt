@@ -10,10 +10,7 @@ data class Paper(
     val stickers: List<Sticker> = emptyList(),
     val photos: List<PhotoSticker> = emptyList(),
     val baseColor: String? = null
-) {
-    init { require(photos.size <= PhotoSticker.MAX_COUNT) }
-    val full get() = stickers.size + photos.size >= 8
-}
+)
 val paperDesigns = listOf("classic", "notebook", "grid", "dotted", "vintage", "blueprint")
 internal fun String?.validPaperColor(): String? = this?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }
 
@@ -56,7 +53,7 @@ data class StickerGift(val kind: Kind, val index: Int) {
     companion object {
         fun read(kind: String?, index: Int?): StickerGift? {
             val parsedKind = Kind.entries.firstOrNull { it.name == kind } ?: return null
-            return index?.takeIf { it in 0..7 }?.let { StickerGift(parsedKind, it) }
+            return index?.takeIf { it in 0 until PaperCapacity.MAX_PLACEMENTS }?.let { StickerGift(parsedKind, it) }
         }
     }
 }

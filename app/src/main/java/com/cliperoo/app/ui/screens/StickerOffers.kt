@@ -87,7 +87,7 @@ internal fun ReceivedStickerPicker(
                         TextButton({ place(null, id) }) { Text("Place ${stickerName(id)}") }
                     }
                 }
-                if (error) Text("Remove a placed sticker to make room.", color = MaterialTheme.colorScheme.error)
+                if (error) Text(PaperCapacity.MESSAGE, color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = { TextButton(close) { Text("Close") } }

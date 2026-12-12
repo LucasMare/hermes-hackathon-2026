@@ -1,6 +1,7 @@
 package com.cliperoo.app.data
 
 import com.cliperoo.app.core.StickerGift
+import com.cliperoo.app.core.PaperCapacity
 import com.cliperoo.app.core.validPaperColor
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PhotoSticker
@@ -334,8 +335,8 @@ class FirestoreSocialBackend(
                             FirestoreFields.ID to code,
                             FirestoreFields.INVITATION_ID to code,
                             FirestoreFields.PARTICIPANT_UIDS to current.participantUids,
-                            FirestoreFields.CREATOR_SNAPSHOT to snapshotToMap(current.creatorSnapshot),
-                            FirestoreFields.JOINER_SNAPSHOT to snapshotToMap(joinerSnap),
+                            FirestoreFields.CREATOR_SNAPSHOT to checkNotNull(doc.get(FirestoreFields.CREATOR_SNAPSHOT)),
+                            FirestoreFields.JOINER_SNAPSHOT to checkNotNull(doc.get(FirestoreFields.JOINER_SNAPSHOT)),
                             FirestoreFields.SIGNATURE_IDS to listOf(
                                 current.creatorSnapshot.signature,
                                 joinerSnap.signature
@@ -552,7 +553,17 @@ internal fun parsePaper(map: Map<String, Any?>): Paper {
     val style = (map[FirestoreFields.STYLE] as? String)
         ?.takeIf { it in SocialConstants.VALID_PAPER_STYLES }
         ?: "cream"
+    val baseColor = (map["baseColor"] as? String).validPaperColor()
+    val packed = map["packed"] as? Map<*, *>
+    if (packed != null) {
+        fun refs(field: String) = (packed.getValueFor(field) as List<*>).map { it as String }
+        val assets = unpackWireAssets(refs("assetKeys"), packed.getValueFor("assetLengths") as String,
+            (packed.getValueFor("assetBytes") as Blob).toBytes())
+        return PackedPaper(assets, refs("photoRefs"), packed.getValueFor("photoPos") as String,
+            refs("stickerRefs"), packed.getValueFor("stickerPos") as String).unpack(style, baseColor)
+    }
     val rawStickers = map[FirestoreFields.STICKERS] as? List<*> ?: emptyList<Any?>()
+    require(rawStickers.size <= PaperCapacity.LEGACY_PLACEMENTS)
     val stickers = rawStickers.mapNotNull { item ->
         val stickerMap = item as? Map<String, Any?> ?: return@mapNotNull null
         val id = stickerMap[FirestoreFields.STICKER_ID] as? String ?: return@mapNotNull null
@@ -562,17 +573,39 @@ internal fun parsePaper(map: Map<String, Any?>): Paper {
         Sticker(id = id, x = x, y = y, rotation = rotation, scale = (stickerMap["scale"] as? Number)?.toFloat() ?: 1f)
     }
     val rawPhotos = map["photos"] as? List<*> ?: emptyList<Any>()
-    require(rawPhotos.size <= PhotoSticker.MAX_COUNT)
+    require(rawPhotos.size <= PaperCapacity.LEGACY_PHOTOS &&
+        rawPhotos.size + rawStickers.size <= PaperCapacity.LEGACY_PLACEMENTS)
     val photos = rawPhotos.map { entry ->
         val photo = entry as Map<*, *>
         fun number(key: String) = (photo[key] as Number).toFloat()
         val image = StickerImage.fromBytes((photo["image"] as Blob).toBytes())
         PhotoSticker(image, number("x"), number("y"), number("scale"), number("rotation"))
     }
-    return Paper(style, stickers, photos, (map["baseColor"] as? String).validPaperColor())
+    return Paper(style, stickers, photos, baseColor)
 }
 
-internal fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>(
+private fun Map<*, *>.getValueFor(key: String) = requireNotNull(get(key))
+
+internal fun paperToMap(paper: Paper): Map<String, Any> {
+    require(PaperCapacity.fits(paper)) { PaperCapacity.MESSAGE }
+    if (PaperCapacity.packed(paper)) {
+        val packed = PackedPaper.pack(paper)
+        return mutableMapOf<String, Any>(
+            "style" to paper.style,
+            "stickers" to emptyList<Any>(),
+            "packed" to mapOf(
+                "assetKeys" to packed.assets.keys.toList(),
+                "assetLengths" to packed.assets.values.joinToString("") { it.byteCount.toString().padStart(5, '0') },
+                "assetBytes" to Blob.fromBytes(packWireAssets(packed.assets.values)),
+                "photoRefs" to packed.photoRefs, "photoPos" to packed.photoPos,
+                "stickerRefs" to packed.stickerRefs, "stickerPos" to packed.stickerPos
+            )
+        ).apply { paper.baseColor?.let { put("baseColor", it) } }
+    }
+    return legacyPaperToMap(paper)
+}
+
+private fun legacyPaperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>(
     FirestoreFields.STYLE to paper.style,
     FirestoreFields.STICKERS to paper.stickers.map { sticker ->
         hashMapOf<String, Any>(

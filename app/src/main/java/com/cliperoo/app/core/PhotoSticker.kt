@@ -5,7 +5,7 @@ import java.security.MessageDigest
 import java.util.Base64
 
 /** Immutable copy of a bounded, square PNG. Never retains a source URI. */
-class StickerImage private constructor(val encoded: String, val id: String) {
+class StickerImage private constructor(val encoded: String, val id: String, val byteCount: Int) {
     fun bytes(): ByteArray = Base64.getDecoder().decode(encoded)
     override fun equals(other: Any?) = other is StickerImage && encoded == other.encoded
     override fun hashCode() = id.hashCode()
@@ -28,7 +28,7 @@ class StickerImage private constructor(val encoded: String, val id: String) {
             require(input.getInt(bytes.size - 8) == 0x49454e44)
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
             return StickerImage(Base64.getEncoder().encodeToString(bytes),
-                Base64.getUrlEncoder().withoutPadding().encodeToString(digest))
+                Base64.getUrlEncoder().withoutPadding().encodeToString(digest), bytes.size)
         }
     }
 }
@@ -44,7 +44,6 @@ data class PhotoSticker(
         require(x in 0f..1f && y in 0f..1f && scale in .5f..2f && rotation in -180f..180f)
     }
     companion object {
-        const val MAX_COUNT = 4
         // A signature references the first photo inside THIS snapshot, never a live collection.
         const val SIGNATURE = "photo"
     }

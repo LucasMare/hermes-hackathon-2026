@@ -72,10 +72,7 @@ internal fun HomeScreen(
         selected = sticker?.id
     }
     fun removeSelected() {
-        val photo = profile.paper.photos.firstOrNull { it.image.id == selected }
-        val sticker = profile.paper.stickers.firstOrNull { it.id == selected }
-        if (photo != null) controller.removePhoto(photo.image)
-        if (sticker != null) controller.toggleSticker(sticker.id)
+        selected?.let(controller::removePaperPlacement)
         selected = null
     }
 
@@ -213,11 +210,12 @@ internal fun HomeScreen(
             }
             ReceivedStickerPicker(received, placementError, { editorDialog = null }) { photo, symbol ->
                 val result = if (photo != null) {
-                    profile.paper.photos.any { it.image.id == photo.id } ||
-                        controller.placePhoto(PhotoSticker(photo, .49f, .43f))
+                    controller.placePhoto(PhotoSticker(photo, .49f, .43f))
                 } else symbol != null && controller.placeReceivedSticker(symbol)
                 if (result) {
-                    selected = photo?.id ?: symbol
+                    val placements = checkNotNull(controller.paperDraft.value).paper
+                    selected = if (photo != null) photoPlacementKey(placements.photos.lastIndex)
+                        else stickerPlacementKey(placements.stickers.indexOfFirst { it.id == symbol })
                     editorDialog = null
                     expanded = false
                 } else placementError = true

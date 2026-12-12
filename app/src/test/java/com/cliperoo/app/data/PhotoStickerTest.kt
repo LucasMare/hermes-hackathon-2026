@@ -16,7 +16,8 @@ class PhotoStickerTest {
         assertThrows(IllegalArgumentException::class.java) { StickerImage.fromBytes(ByteArray(100)) }
         val photo = PhotoSticker(StickerImage.fromBytes(png()))
         assertThrows(IllegalArgumentException::class.java) { photo.copy(scale = Float.NaN) }
-        assertThrows(IllegalArgumentException::class.java) { Paper(photos = List(5) { photo }) }
+        assertTrue(PaperCapacity.fits(Paper(photos = List(5) { photo })))
+        assertFalse(PaperCapacity.fits(Paper(photos = List(PaperCapacity.MAX_PLACEMENTS + 1) { photo })))
     }
 
     @Test fun jsonAndFirestoreRoundTripAndLegacyCompatibility() {
