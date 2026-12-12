@@ -64,7 +64,9 @@ class AndroidWellbeingGateway(
      * coroutines.
      */
     override fun read(selectedApps: Set<String>, previous: WellbeingState): WellbeingState {
-        val snapshot = if (Looper.myLooper() == Looper.getMainLooper()) {
+        val mainLooper = Looper.getMainLooper()
+        val isMainThread = mainLooper != null && Looper.myLooper() == mainLooper
+        val snapshot = if (isMainThread) {
             try {
                 syncExecutor.submit(
                     Callable {
