@@ -1,6 +1,12 @@
 # Release gates
 
-Use the [V4.1 handoff](HANDOFF.md#v41--a-living-desk) for the latest evidence and outstanding release gates. The original integration baseline is recorded below.
+Use the [V4.2 handoff](HANDOFF.md#v42--ui-polish-and-quality-of-life) for the latest evidence and outstanding release gates.
+
+## V4.2 device acceptance
+
+- Cold-launch Cliperoo and verify the supplied logo appears. Leave for another app, then resume Cliperoo and verify the same desk returns directly.
+- Open the tray and compare the sheet edges and a sticker above the tray while expanding and collapsing it. Cancel Remove all once. Confirm it, then use Discard and Don’t save to restore the placements. Verify the received-sticker picker and an existing memory still contain their assets.
+- With both phones running V4.2 against compatible Firebase rules, use different Clipper materials and different device sizes. Compare each owner's desk to the same frozen Paper in CLIP and Archive, including its proportions, stickers and Clipper expression. Confirm, change each owner's live material, and reopen both memories.
 
 ## V4.1 paired device acceptance
 

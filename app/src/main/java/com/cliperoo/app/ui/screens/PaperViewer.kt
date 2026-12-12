@@ -26,7 +26,9 @@ import com.cliperoo.app.ui.theme.DeskIvory
 import com.cliperoo.app.ui.theme.woodDesk
 import kotlin.math.min
 
-internal data class PaperViewRequest(val snapshot: PaperSnapshot, val title: String, val from: Rect?)
+internal data class PaperViewRequest(
+    val snapshot: PaperSnapshot, val title: String, val from: Rect?, val subtitle: String? = null
+)
 
 @Composable
 internal fun InspectablePaper(snapshot: PaperSnapshot, title: String, open: (PaperViewRequest) -> Unit) {
@@ -84,8 +86,11 @@ internal fun ExpandedPaperViewer(
         Column(Modifier.fillMaxSize().graphicsLayer { alpha = progress.value }.woodDesk().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(request.title, Modifier.weight(1f), color = DeskIvory,
-                    style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f)) {
+                    Text(request.title, color = DeskIvory,
+                        style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    request.subtitle?.let { Text(it, color = DeskIvory, style = MaterialTheme.typography.labelMedium) }
+                }
                 TextButton(onClick = { closing = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text("Close Paper") }
             }

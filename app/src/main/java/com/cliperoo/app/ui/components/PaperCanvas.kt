@@ -51,6 +51,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,9 +63,6 @@ import kotlin.math.roundToInt
 import com.cliperoo.app.core.photoPlacementKey
 import com.cliperoo.app.core.stickerPlacementKey
 import com.cliperoo.app.core.PaperFinish
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.ui.graphics.graphicsLayer
 import com.cliperoo.app.core.Sticker
 import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.core.stickerCatalog
@@ -111,24 +111,32 @@ internal fun MountedPaper(
     clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC, notebook: Boolean = false,
     geometry: PaperGeometry? = null,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val templateWidth = (geometry?.width ?: 320).dp
-        val sheetHeight = (geometry?.height ?: 360).dp
-        val headroom = if (!showClipper) 0.dp else if (geometry == null) 22.dp else notebookClipperOverhang
-        val templateHeight = sheetHeight + headroom
-        val scale = minOf(maxWidth / templateWidth, maxHeight / templateHeight)
-        Box(modifier.size(templateWidth * scale, templateHeight * scale), contentAlignment = Alignment.Center) {
-            Box(Modifier.wrapContentSize(Alignment.Center, unbounded = true)
-                .requiredSize(templateWidth, templateHeight).graphicsLayer { scaleX = scale; scaleY = scale }) {
-                if (geometry != null) {
-                    Box(Modifier.padding(top = headroom)) {
-                        NotebookPaper(paper, geometry, WellbeingState(available = available), owner, clipperMaterial,
-                            finish, legacySeal, showClipper)
-                    }
-                } else {
-                    PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal,
-                        ownerName = owner, finish = finish, showClipper = showClipper, height = sheetHeight,
-                        clipperMaterial = clipperMaterial, notebook = notebook)
+    val templateWidth = (geometry?.width ?: 320).dp
+    val sheetHeight = (geometry?.height ?: 360).dp
+    val headroom = if (!showClipper) 0.dp else if (geometry == null) 22.dp else notebookClipperOverhang
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Layout(modifier = modifier, content = {
+            if (geometry != null) {
+                Box(Modifier.padding(top = headroom)) {
+                    NotebookPaper(paper, geometry, WellbeingState(available = available), owner, clipperMaterial,
+                        finish, legacySeal, showClipper)
+                }
+            } else {
+                PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal,
+                    ownerName = owner, finish = finish, showClipper = showClipper, height = sheetHeight,
+                    clipperMaterial = clipperMaterial, notebook = notebook)
+            }
+        }) { children, constraints ->
+            val width = templateWidth.roundToPx().coerceAtLeast(1)
+            val height = (sheetHeight + headroom).roundToPx().coerceAtLeast(1)
+            val availableHeight = minOf(constraints.maxHeight, maxHeight.roundToPx()).coerceAtLeast(0)
+            val scale = minOf(constraints.maxWidth.toFloat() / width, availableHeight.toFloat() / height)
+            val sheet = children.single().measure(Constraints.fixed(width, height))
+            layout((width * scale).roundToInt(), (height * scale).roundToInt()) {
+                sheet.placeWithLayer(0, 0) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
                 }
             }
         }

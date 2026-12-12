@@ -48,7 +48,7 @@ class SmokeTest {
     @Test fun startupKeepsTheSuppliedLogoUntilInitializationFinishes() {
         val scope = androidx.compose.runtime.mutableStateOf<com.cliperoo.app.ui.AppStartup>(
             com.cliperoo.app.ui.AppStartup.Loading)
-        val start = com.cliperoo.app.ui.BrandedLaunch(android.os.SystemClock.elapsedRealtime(), 1)
+        val start = com.cliperoo.app.ui.BrandedLaunch(1)
         val app = ui.activity.applicationContext
         val controller = com.cliperoo.app.core.AppController(LocalJsonStore(app),
             com.cliperoo.app.wellbeing.DemoWellbeing(), DemoSocial())
@@ -64,7 +64,12 @@ class SmokeTest {
             .idleFor(java.time.Duration.ofMillis(1200))
         ui.onNodeWithContentDescription("Cliperoo startup logo").assertIsDisplayed()
         ui.runOnUiThread { scope.value = com.cliperoo.app.ui.AppStartup.Ready(controller) }
-        ui.waitForIdle()
+        ui.waitUntil(5000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(java.time.Duration.ofMillis(120))
+            ui.mainClock.advanceTimeBy(120)
+            ui.onAllNodesWithContentDescription("Cliperoo startup logo").fetchSemanticsNodes().isEmpty()
+        }
         ui.onNodeWithText("Desk prepared").assertIsDisplayed()
         ui.onNodeWithContentDescription("Cliperoo startup logo").assertDoesNotExist()
         check(start.finished)
@@ -213,7 +218,7 @@ class SmokeTest {
         check(LocalJsonStore(app).load().profile.paper == edited)
         screenshot("my-paper")
         val ownPaper = hasContentDescription("dotted paper", substring = true, ignoreCase = true)
-        val deskBounds = ui.onNode(ownPaper).fetchSemanticsNode().boundsInRoot
+        val deskBounds = ui.onNode(ownPaper, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val ratio = deskBounds.width / deskBounds.height
         fun assertSourceProportions(node: SemanticsNodeInteraction) {
             val bounds = node.fetchSemanticsNode().boundsInRoot
@@ -225,16 +230,16 @@ class SmokeTest {
         ui.onNodeWithText("Sticker to share", substring = true).assertDoesNotExist()
         click("Preview demo CLIP")
         ui.onNodeWithText("You are offering").assertDoesNotExist()
-        assertSourceProportions(ui.onNode(ownPaper))
+        screenshot("peer-preview")
+        assertSourceProportions(ui.onNode(ownPaper, useUnmergedTree = true))
         click("Expand my Paper")
         ui.onNodeWithText("Close Paper").assertExists()
-        assertSourceProportions(ui.onNode(ownPaper and hasAnyAncestor(isDialog())))
+        assertSourceProportions(ui.onNode(ownPaper and hasAnyAncestor(isDialog()), useUnmergedTree = true))
         click("Close Paper")
         click("Expand friend’s Paper")
         ui.onNodeWithText("Close Paper").assertExists()
         click("Close Paper")
         check(LocalJsonStore(app).load().archive.isEmpty())
-        screenshot("peer-preview")
         click("Confirm exchange")
         click("Open Archive")
         screenshot("folders")
@@ -243,6 +248,11 @@ class SmokeTest {
         ui.onNode(hasSetTextAction()).performTextReplacement("FRIEND")
         click("1 memory")
         screenshot("open-folder")
+        val archivePaper = hasContentDescription("paper belonging to Demo friend", substring = true)
+        ui.onNode(archivePaper and hasClickAction()).performClick()
+        click("View my Paper")
+        assertSourceProportions(ui.onNode(ownPaper and hasAnyAncestor(isDialog()), useUnmergedTree = true))
+        click("Close Paper")
         ui.activityRule.scenario.recreate()
         ui.waitForIdle()
         ui.onNodeWithText("All folders").assertExists()

@@ -137,7 +137,7 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
     events.find { active && it.id == inspected }?.let { event ->
         val sheet = if (own) event.own else event.other
         ExpandedPaperViewer(
-            PaperViewRequest(sheet, sheet.name.ifBlank { if (own) "My Paper" else "Friend" }, memoryOrigin),
+            PaperViewRequest(sheet, sheet.name.ifBlank { if (own) "My Paper" else "Friend" }, memoryOrigin, date(event)),
             historical = true,
             alternateLabel = if (own) "View friend’s Paper" else "View my Paper",
             alternate = { own = !own },

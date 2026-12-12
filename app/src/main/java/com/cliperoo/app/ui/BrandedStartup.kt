@@ -39,16 +39,21 @@ internal fun brandedDurationMs(value: Int): Long {
 }
 
 /** One deadline for this Android process, retained across Activity recreation. */
-internal class BrandedLaunch(startedAt: Long, value: Int) {
-    private val readyAt = startedAt + brandedDurationMs(value)
+internal class BrandedLaunch(value: Int) {
+    private val minimum = brandedDurationMs(value)
+    private var readyAt: Long? = null
     var finished = false
         private set
 
-    fun remaining(now: Long): Long = if (finished) 0 else (readyAt - now).coerceAtLeast(0)
+    fun begin(now: Long) {
+        if (readyAt == null) readyAt = now + minimum
+    }
+
+    fun remaining(now: Long): Long = if (finished) 0 else readyAt?.let { (it - now).coerceAtLeast(0) } ?: minimum
     fun finish() { finished = true }
 }
 
-private val processLaunch by lazy { BrandedLaunch(SystemClock.elapsedRealtime(), Random.nextInt(1, 11)) }
+private val processLaunch by lazy { BrandedLaunch(Random.nextInt(1, 11)) }
 internal fun startupLaunch(): BrandedLaunch = processLaunch
 
 @Composable
@@ -60,6 +65,7 @@ internal fun BrandedStartup(
     val branded = !launch.finished && (!minimumElapsed || startup == AppStartup.Loading)
     val motion = ValueAnimator.areAnimatorsEnabled()
     LaunchedEffect(launch) {
+        if (!launch.finished) withFrameNanos { launch.begin(SystemClock.elapsedRealtime()) }
         delay(launch.remaining(SystemClock.elapsedRealtime()))
         minimumElapsed = true
     }

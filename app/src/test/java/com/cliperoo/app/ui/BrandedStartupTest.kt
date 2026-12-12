@@ -12,8 +12,10 @@ class BrandedStartupTest {
     }
 
     @Test fun oneDeadlineCountsFromColdStartAndDoesNotRearmAfterCompletion() {
-        val launch = BrandedLaunch(500L, 10)
+        val launch = BrandedLaunch(10)
+        launch.begin(500L)
         assertEquals(2000L, launch.remaining(500L))
+        launch.begin(700L)
         assertEquals(800L, launch.remaining(1700L))
         assertEquals(0L, launch.remaining(3000L))
         launch.finish()
