@@ -27,6 +27,7 @@ internal object ProximityDiagnostics {
     @Volatile var lastHandshake: String? = null
     @Volatile var lastError: String? = null
     @Volatile var connected = false
+    @Volatile var nfcRole = "idle"
 }
 
 @SuppressLint("MissingPermission")

@@ -135,7 +135,7 @@ private fun estimatedBytes(value: Any?): Int = when (value) {
         "Reset profile" to "Firestore write. Restores editable profile defaults. Keeps UID, sticker collection and Archive.",
         "Reset wellbeing" to "Local irreversible reset of Cliperoo’s usage checkpoint. Android system usage history remains.",
         "Reset notification state" to "Local reset of notification settings, cooldown and responses.",
-        "Reset local test preferences" to "Local reset of manual wellbeing override and notification test responses. Keeps genuine usage history and cloud data.",
+        "Reset local test preferences" to "Local reset of the manual wellbeing override and quiet-hours bypass. Keeps genuine usage history and cloud data.",
         "Reset onboarding" to "Local reset. Privacy explanation opens on the next launch.",
         "Clear stale invitation" to "Local reset. An existing cloud invitation remains until cancelled or expired."
     )
@@ -166,13 +166,14 @@ private fun estimatedBytes(value: Any?): Int = when (value) {
                         "Reset notification state" -> {
                             withContext(Dispatchers.IO) { gateway?.resetCooldown() }
                             com.cliperoo.app.wellbeing.NotificationResponses.clear(context)
+                            com.cliperoo.app.wellbeing.AlertOptions.setQuietBypass(context, false)
                             com.cliperoo.app.wellbeing.AlertOptions(false, true).save(context)
                         }
                         "Reset local test preferences" -> {
                             withContext(Dispatchers.IO) {
                                 if (gateway?.checkpoint()?.manualTestStrain != null) gateway.setManualTest(null)
                             }
-                            com.cliperoo.app.wellbeing.NotificationResponses.clear(context)
+                            com.cliperoo.app.wellbeing.AlertOptions.setQuietBypass(context, false)
                             controller.refresh()
                         }
                         "Reset onboarding" -> context.getSharedPreferences("cliperoo_ui", 0).edit().remove("privacy_explained_v2").apply()

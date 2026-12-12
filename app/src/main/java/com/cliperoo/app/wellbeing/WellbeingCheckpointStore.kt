@@ -95,6 +95,8 @@ internal object CheckpointJson {
                 }
             }
             val moodName = o.optString("lastNotifiedMood", "")
+            val cooldowns = o.optJSONObject("lastNotifiedByPackage") ?: JSONObject()
+            val byPackage = cooldowns.keys().asSequence().associateWith { cooldowns.getLong(it) }
             val parsedMood = ClipperMood.entries.firstOrNull { it.name == moodName }
 
             BehavioralCheckpoint(
@@ -114,6 +116,7 @@ internal object CheckpointJson {
                 lastTrackedSelectedApps = trackedApps,
                 lastNotifiedAtMs = o.optNullableLong("lastNotifiedAtMs"),
                 lastNotifiedMood = parsedMood,
+                lastNotifiedByPackage = byPackage,
                 dailySelectedMs = o.optLong("dailySelectedMs", 0L).coerceAtLeast(0L),
                 dailySelectedDateKey = o.optNullableString("dailySelectedDateKey"),
             )
@@ -142,6 +145,7 @@ internal object CheckpointJson {
             .put("lastOpeningByPackage", lastOpeningObj)
             .put("trackedApps", JSONArray(checkpoint.lastTrackedSelectedApps.toList()))
             .put("lastNotifiedAtMs", checkpoint.lastNotifiedAtMs ?: JSONObject.NULL)
+            .put("lastNotifiedByPackage", JSONObject(checkpoint.lastNotifiedByPackage))
             .put("lastNotifiedMood", checkpoint.lastNotifiedMood?.name ?: JSONObject.NULL)
             .put("dailySelectedMs", checkpoint.dailySelectedMs.coerceAtLeast(0L))
             .put("dailySelectedDateKey", checkpoint.dailySelectedDateKey ?: JSONObject.NULL)

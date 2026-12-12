@@ -140,7 +140,7 @@ class AndroidWellbeingGateway(
         it.copy(rawStrain = 0.0, manualTestStrain = it.manualTestStrain?.let { 0 })
     }
     internal fun resetCooldown() = coordinator.updateCheckpoint {
-        it.copy(lastNotifiedAtMs = null, lastNotifiedMood = null)
+        it.copy(lastNotifiedAtMs = null, lastNotifiedMood = null, lastNotifiedByPackage = emptyMap())
     }
 
     fun resetBehavioralState() {

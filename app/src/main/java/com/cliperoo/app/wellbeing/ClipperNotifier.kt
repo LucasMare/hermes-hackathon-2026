@@ -40,7 +40,7 @@ class AndroidClipperNotifier(
     private val appContext = context.applicationContext
 
     override fun notify(message: ClipperNotificationMessage): Boolean {
-        if (ClipperWorker.visible || !AlertOptions.read(appContext).permits(
+        if (ClipperWorker.visible || !AlertOptions.effective(appContext).permits(
                 BuildConfig.USAGE_MODE == "LIVE", true, LocalTime.now().hour) ||
             NotificationResponses.snoozed(appContext)) return false
         return post(message.title, message.body, NOTIFICATION_ID)

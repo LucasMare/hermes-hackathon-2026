@@ -119,6 +119,7 @@ data class BehavioralCheckpoint(
     val dailySelectedMs: Long = 0L,
     val dailySelectedDateKey: String? = null,
     val manualTestStrain: Int? = null,
+    val lastNotifiedByPackage: Map<String, Long> = emptyMap(),
 )
 
 /**

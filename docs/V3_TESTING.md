@@ -6,7 +6,7 @@ Open Settings → Developer tools on a debug APK. The production variant omits t
 
 For manual testing choose a deterioration percentage or a mood preset in Wellbeing. Changes pause automatic evaluation, persist across restart and affect the live Paper. Resume automatic monitoring to return to the real checkpoint. Synthetic inputs drive the same decision engine on a separate timeline and can be cleared independently.
 
-Notifications → Test question posts a native notification. Answer through Android’s notification shade. Refresh diagnostics for the last response, cooldown, current foreground session and WorkManager. The global cooldown is intentional in this version. No per-app cooldown exists. Faster monitoring is opt-in in Settings and continues while Android allows its visible foreground service. An opening may appear in UsageStats later than the five-second polling interval.
+Notifications → Test question posts a native notification. Answer through Android’s notification shade. Refresh diagnostics for the last response, cooldown, current foreground session and WorkManager. Both global and per-application cooldowns are local. Developer Tools can bypass quiet hours for 30 minutes, then normal preferences resume. Faster monitoring is opt-in in Settings and continues while Android allows its visible foreground service. An opening may appear in UsageStats later than the five-second polling interval.
 
 ## Isolated Firebase
 

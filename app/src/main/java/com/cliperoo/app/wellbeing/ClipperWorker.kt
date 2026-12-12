@@ -28,6 +28,17 @@ internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean)
     }
 
     companion object {
+        fun effective(context: Context): AlertOptions {
+            val current = read(context)
+            val until = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getLong("debugQuietBypass", 0)
+            return if (BuildConfig.DEBUG && until > System.currentTimeMillis()) current.copy(quietNights = false) else current
+        }
+        fun setQuietBypass(context: Context, enable: Boolean) {
+            check(BuildConfig.DEBUG)
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+                .putLong("debugQuietBypass", if (enable) System.currentTimeMillis() + 30 * 60_000 else 0).apply()
+        }
+
         private const val FILE = "clipper_alerts"
         internal const val WORK = "cliperoo.contextual"
         fun read(context: Context): AlertOptions {
@@ -40,7 +51,7 @@ internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean)
 class ClipperWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val context = applicationContext
-        if (!AlertOptions.read(context).permits(BuildConfig.USAGE_MODE == "LIVE",
+        if (!AlertOptions.effective(context).permits(BuildConfig.USAGE_MODE == "LIVE",
                 AndroidUsageAccessChecker(context).isNotificationPermissionGranted(), LocalTime.now().hour)
             || visible || isStopped) return Result.success()
         val apps = LocalJsonStore(context).load().selectedApps

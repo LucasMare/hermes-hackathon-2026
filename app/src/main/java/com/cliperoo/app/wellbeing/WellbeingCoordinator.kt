@@ -141,19 +141,23 @@ class WellbeingCoordinator(
         var intervention = if (notifyIfEligible) "Suppressed: no new deterioration" else "Foreground evaluation only"
         if (notifyIfEligible && outcome.snapshot.availability == MonitoringAvailability.ACTIVE &&
             outcome.nextCheckpoint.rawStrain > stored.rawStrain) {
+            val selectedApp = (nextCheckpoint.activeSessionPackage ?: nextCheckpoint.lastSelectedPackage)
+                ?.takeIf { it in selectedApps }
+            val lastAppAlert = stored.lastNotifiedByPackage[selectedApp]
             val message = notificationPolicy.evaluate(
                 snapshot = outcome.snapshot,
                 previousNotifiedMood = stored.lastNotifiedMood,
                 lastNotifiedAtMs = stored.lastNotifiedAtMs,
                 nowMs = nowMs,
                 isAppInForeground = isAppInForeground,
+                lastAppNotifiedAtMs = lastAppAlert,
             )
             val sent = if (message != null) notifier.notify(message) else false
             intervention = when {
                 sent -> "Sent"
                 message != null -> "Suppressed by notification preferences, permission, channel or snooze"
                 else -> notificationPolicy.suppression(outcome.snapshot, stored.lastNotifiedMood,
-                    stored.lastNotifiedAtMs, nowMs, isAppInForeground).orEmpty()
+                    stored.lastNotifiedAtMs, nowMs, isAppInForeground, lastAppAlert).orEmpty()
             }
             val nextMood = notificationPolicy.nextTrackedNotifiedMood(
                 currentMood = outcome.snapshot.wellbeing.mood,
@@ -164,6 +168,10 @@ class WellbeingCoordinator(
             nextCheckpoint = nextCheckpoint.copy(
                 lastNotifiedAtMs = if (sent) nowMs else stored.lastNotifiedAtMs,
                 lastNotifiedMood = nextMood,
+                lastNotifiedByPackage = if (sent && selectedApp != null) {
+                    stored.lastNotifiedByPackage.filterValues { nowMs - it < ClipperNotificationPolicy.APP_COOLDOWN_MS } +
+                        (selectedApp to nowMs)
+                } else stored.lastNotifiedByPackage,
             )
         } else if (outcome.snapshot.availability == MonitoringAvailability.ACTIVE &&
             outcome.snapshot.wellbeing.mood == ClipperMood.HAPPY &&

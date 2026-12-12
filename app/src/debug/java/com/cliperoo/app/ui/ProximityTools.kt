@@ -29,10 +29,19 @@ import kotlinx.coroutines.launch
     Text("Hosting permission · $advertise")
     Text("Scanner available · ${scan && runCatching { adapter?.bluetoothLeScanner != null }.getOrDefault(false)}")
     Text("Advertiser available · ${advertise && runCatching { adapter?.bluetoothLeAdvertiser != null }.getOrDefault(false)}")
-    Text("Role · ${ProximityDiagnostics.role}")
-    Text("Connected · ${ProximityDiagnostics.connected}")
-    Text("Last transfer · ${ProximityDiagnostics.lastHandshake ?: "none"}")
-    Text("Last transport error · ${ProximityDiagnostics.lastError ?: "none"}")
+    var tick by remember { mutableIntStateOf(0) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) { kotlinx.coroutines.delay(750); tick++ }
+    }
+    val observed = remember(tick) { listOf(ProximityDiagnostics.role, ProximityDiagnostics.nfcRole,
+        ProximityDiagnostics.connected.toString(), ProximityDiagnostics.lastHandshake.orEmpty(),
+        ProximityDiagnostics.lastError.orEmpty()) }
+    Text("NFC mode · ${observed[1]}")
+    Text("Role · ${observed[0]}")
+    Text("Connected · ${observed[2]}")
+    Text("Last transfer · ${observed[3].ifBlank { "none" }}")
+    Text("Last transport error · ${observed[4].ifBlank { "none" }}")
     Text("Invitation expires · ${state.preview?.invitation?.expiresAt ?: "none"}")
     if (state.code != null && !state.completed) {
         TextButton(enabled = !state.loading, onClick = { scope.launch { controller.session.cancel() } }) {
@@ -43,9 +52,17 @@ import kotlinx.coroutines.launch
         val preview = state.preview
         if (state.code == null || (preview != null && preview.other == null)) {
             Text("Bluetooth testing uses the real local radio. Any resulting consent remains in Let’s CLIP.")
-            BleTransport(preview?.invitation, activeChanged = {}) { code ->
-                scope.launch { controller.session.join(code) }
+            key(attempt) {
+                BleTransport(preview?.invitation, activeChanged = {}) { code ->
+                    scope.launch { controller.session.join(code) }
+                }
             }
+            TextButton(onClick = {
+                attempt++
+                ProximityDiagnostics.lastHandshake = null
+                ProximityDiagnostics.lastError = null
+                tick++
+            }) { Text("Reset local discovery and diagnostics") }
         }
         if (state.code == null) TextButton(onClick = { scope.launch { controller.session.create() } }) {
             Text("Create real Bluetooth test invitation")

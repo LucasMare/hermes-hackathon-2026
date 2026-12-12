@@ -54,7 +54,10 @@ internal fun rememberNfcNotice(host: ClipInvitation?, reading: Boolean, onToken:
             else -> null
         }
         if (notice == null && activity != null && adapter != null) {
-            if (host != null && !reading) ClipHostService.foregroundInvite = host
+            if (host != null && !reading) {
+                ClipHostService.foregroundInvite = host
+                ProximityDiagnostics.nfcRole = "NFC host"
+            }
             else if (reading && host == null) {
                 try {
                     adapter.enableReaderMode(activity, { tag ->
@@ -77,6 +80,7 @@ internal fun rememberNfcNotice(host: ClipInvitation?, reading: Boolean, onToken:
                         }
                     }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null)
                     readerEnabled = true
+                    ProximityDiagnostics.nfcRole = "NFC reader"
                 } catch (_: RuntimeException) {
                     notice = "Reader unavailable. Use Bluetooth."
                 }
@@ -84,6 +88,7 @@ internal fun rememberNfcNotice(host: ClipInvitation?, reading: Boolean, onToken:
         }
         onPauseOrDispose {
             active.set(false)
+            if (host != null || readerEnabled) ProximityDiagnostics.nfcRole = "idle"
             if (host != null && ClipHostService.foregroundInvite == host) ClipHostService.foregroundInvite = null
             if (readerEnabled && activity != null) runCatching { adapter?.disableReaderMode(activity) }
         }

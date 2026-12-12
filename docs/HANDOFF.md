@@ -119,3 +119,12 @@ Development continues on `feat/cliperoo-v3`, based on the published product-poli
 - An optional emulator build points Auth and Firestore at local endpoints under a separate app/package and uses a demo Firebase project. Production authentication and Firestore configuration were not changed.
 - Changed files are the debug account, Inspector and reset panels, session orchestration, Firebase provider/diagnostics and debug build configuration, account-switching unit regression, and backend emulator test.
 - See [V3 testing](V3_TESTING.md) for exact launch, Firebase provider configuration and two-phone acceptance instructions.
+
+## V3 delivery verification
+
+- Branch `feat/cliperoo-v3`, stacked on `feat/product-polish-nfc`. Checkpoints `5c2a943` wellbeing console, `ee46715` native responses and faster monitoring, `f82ea23` BLE, and `ff2f3b9` account and Inspector. [Draft PR #4](https://github.com/LucasMare/hermes-hackathon-2026/pull/4)
+- The final diagnostics checkpoint adds local per-application cooldowns, a 30-minute quiet-hours bypass, and a reset for stale discovery. It preserves actual notification settings unless the dedicated notification reset is chosen.
+- LIVE and DEMO APK builds and unit tests passed. Final LIVE XML records 71 tests and zero failures, errors or skips. Auth and Firestore emulators passed 11 tests. Android 14 simulations passed navigation, native notification action handling, NFC lifecycle simulation, Paper exchange and unconfigured LIVE behavior. Release assembly and Android lint passed in an isolated JDK 17 build. Lint reported zero errors and nine warnings.
+- Configured LIVE debug APK is `app/build/outputs/apk/debug/app-debug.apk` under the repository root. SHA-256 `b6afe9cf74ff15ca60fa615ce516bbe581a439a7a6926b1e4f808c4664fa9f93`.
+- Device acceptance remains open. ADB listed no phones during V3 checks. Test Android account UI against the isolated backend, real NFC and BLE on two phones, and Android foreground behavior and event delivery. The current backend can validate token possession and mutual consent. It cannot certify radio proximity or reject a custom relay. Follow [V3 testing](V3_TESTING.md).
+- Production Firestore rules and authentication configuration were left untouched. Production exchanges remain blocked by its deployed rules. Enable Email/Password only through the project owner. The pre-existing untracked lockfile was preserved.

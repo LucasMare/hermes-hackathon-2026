@@ -23,6 +23,15 @@ class ClipperNotificationPolicyTest {
         evaluatedAtMs = now,
     )
 
+    @Test fun applicationCooldownCanSuppressAfterGlobalCooldownEnds() {
+        val threeHours = now + 3 * 60 * 60_000
+        assertEquals("Selected app cooldown active",
+            policy.suppression(snapshot(60), null, now, threeHours, false, now))
+        assertNotNull(policy.evaluate(snapshot(60), null, now, threeHours, false))
+        assertNotNull(policy.evaluate(snapshot(60), null, now,
+            now + ClipperNotificationPolicy.APP_COOLDOWN_MS, false, now))
+    }
+
     @Test
     fun suppressesNotificationsWhenHappyOrForegroundOrUnavailable() {
         assertNull(policy.evaluate(snapshot(10), null, null, now, isAppInForeground = false))

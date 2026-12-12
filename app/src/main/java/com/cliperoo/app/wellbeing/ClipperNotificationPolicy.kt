@@ -31,17 +31,19 @@ class ClipperNotificationPolicy(
         lastNotifiedAtMs: Long?,
         nowMs: Long,
         isAppInForeground: Boolean,
+        lastAppNotifiedAtMs: Long? = null,
     ): ClipperNotificationMessage? {
-        return if (suppression(snapshot, previousNotifiedMood, lastNotifiedAtMs, nowMs, isAppInForeground) == null)
+        return if (suppression(snapshot, previousNotifiedMood, lastNotifiedAtMs, nowMs, isAppInForeground, lastAppNotifiedAtMs) == null)
             messageFor(snapshot.wellbeing.mood, snapshot.patterns) else null
     }
 
     internal fun suppression(snapshot: BehavioralSnapshot, previousNotifiedMood: ClipperMood?,
-                             lastNotifiedAtMs: Long?, nowMs: Long, foreground: Boolean): String? = when {
+                             lastNotifiedAtMs: Long?, nowMs: Long, foreground: Boolean, lastAppNotifiedAtMs: Long? = null): String? = when {
         foreground -> "Cliperoo is visible"
         !snapshot.wellbeing.available || snapshot.availability != MonitoringAvailability.ACTIVE -> "Usage data unavailable or paused"
         snapshot.wellbeing.mood == ClipperMood.HAPPY -> "Paper is settled"
         lastNotifiedAtMs != null && nowMs - lastNotifiedAtMs < minCooldownMs -> "Global cooldown active"
+        lastAppNotifiedAtMs != null && nowMs - lastAppNotifiedAtMs < APP_COOLDOWN_MS -> "Selected app cooldown active"
         previousNotifiedMood != null && snapshot.wellbeing.mood.ordinal <= previousNotifiedMood.ordinal -> "This episode was already acknowledged"
         else -> null
     }
@@ -91,6 +93,7 @@ class ClipperNotificationPolicy(
     }
 
     companion object {
+        const val APP_COOLDOWN_MS = 4 * 60 * 60_000L
         const val DEFAULT_COOLDOWN_MS = 2 * 60 * 60_000L
     }
 }

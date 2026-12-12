@@ -124,6 +124,7 @@ private fun NotificationTools(controller: AppController) {
     Text("Last monitoring error · ${HabitMonitorService.lastError ?: "none"}")
     Text("Response · ${response ?: "none"}")
     Text("Global cooldown timestamp · ${checkpoint?.lastNotifiedAtMs ?: "none"}")
+    checkpoint?.lastNotifiedByPackage?.forEach { (app, time) -> Text("$app cooldown timestamp · $time") }
     Text("Foreground session · ${checkpoint?.activeSessionPackage ?: "none"}")
     Text("WorkManager · $worker")
     TextButton(onClick = {
@@ -143,15 +144,20 @@ private fun NotificationTools(controller: AppController) {
             val saved = withContext(Dispatchers.IO) { gateway?.checkpoint() }
             feedback = if (saved == null || evaluated == null) "LIVE wellbeing is required"
             else ClipperNotificationPolicy().suppression(evaluated, saved.lastNotifiedMood,
-                saved.lastNotifiedAtMs, System.currentTimeMillis(), false) ?: "Eligible under policy. No test alert posted."
+                saved.lastNotifiedAtMs, System.currentTimeMillis(), false,
+                saved.lastNotifiedByPackage[saved.activeSessionPackage ?: saved.lastSelectedPackage]) ?: "Eligible under policy. No test alert posted."
         }
     }) { Text("Evaluate notification policy now") }
     TextButton(onClick = {
-        val options = AlertOptions.read(context)
-        options.copy(quietNights = !options.quietNights).save(context)
-        feedback = if (options.quietNights) "Quiet hours disabled. Restore defaults when finished." else "Quiet hours enabled."
-    }) { Text("Toggle quiet hours for testing") }
+        AlertOptions.setQuietBypass(context, true)
+        feedback = "Quiet hours bypassed for 30 minutes"
+    }) { Text("Bypass quiet hours for 30 minutes") }
     TextButton(onClick = {
+        AlertOptions.setQuietBypass(context, false)
+        feedback = "Quiet hours bypass cleared"
+    }) { Text("End quiet-hours bypass") }
+    TextButton(onClick = {
+        AlertOptions.setQuietBypass(context, false)
         AlertOptions(enabled = false, quietNights = true).save(context)
         NotificationResponses.clear(context)
         response = null
