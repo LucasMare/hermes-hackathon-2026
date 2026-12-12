@@ -103,9 +103,6 @@ class SmokeTest {
         click("Collapse")
         check(sheet.fetchSemanticsNode().boundsInRoot == originalBounds)
         click("Tools")
-        click("Edit name")
-        ui.onNode(hasSetTextAction()).performTextReplacement("Alex")
-        click("Done")
         ui.onNodeWithText("Saved and collected stickers").assertDoesNotExist()
         ui.onNodeWithText("Across").assertDoesNotExist()
         importPhoto("Heart")
@@ -130,7 +127,9 @@ class SmokeTest {
         click("Apply")
         check(LocalJsonStore(app).load().profile.paper.baseColor == null)
         click("Archive")
-        click("Cancel")
+        val leaveDialog = hasAnyAncestor(isDialog())
+        ui.onNode(hasText("Cancel") and hasClickAction() and leaveDialog).performClick()
+        ui.onNodeWithText("Save Paper changes?").assertDoesNotExist()
         ui.onNodeWithText("Save").assertExists()
         click("Archive")
         click("Don’t save")
@@ -256,10 +255,14 @@ class SmokeTest {
         val code = checkNotNull(com.cliperoo.app.nfc.ClipApdu.decode(service.get().processCommandApdu(command, null)))
         val guest = FirebaseSocialGateway(InMemorySocialBackend(cloud))
         kotlinx.coroutines.runBlocking {
-            val peer = guest.signIn(com.cliperoo.app.core.Profile(name = "Iris"))
-            guest.joinInvitation(code, peer, com.cliperoo.app.core.PaperFinish.CREASED)
+            val peer = guest.signIn(com.cliperoo.app.core.Profile(name = "Iris", paper = com.cliperoo.app.core.Paper(
+                stickers = listOf(com.cliperoo.app.core.Sticker("star", .4f, .4f)))))
+            guest.joinInvitation(code, peer, com.cliperoo.app.core.PaperFinish.CREASED, com.cliperoo.app.core.ClipStickerOffer())
+            guest.updateOffer(guest.preview(code),
+                com.cliperoo.app.core.StickerGift(com.cliperoo.app.core.StickerGift.Kind.STICKER, 0))
         }
-        ui.waitUntil(5000) { ui.onAllNodesWithText("Iris").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(5000) { host.session.state.value.preview?.other?.gift != null }
+        ui.onNodeWithText("Iris").assertExists()
         check(com.cliperoo.app.nfc.ClipApdu.decode(service.get().processCommandApdu(command, null)) == null)
         click("Confirm exchange")
         kotlinx.coroutines.runBlocking {
@@ -268,6 +271,19 @@ class SmokeTest {
         }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Filed with Iris").fetchSemanticsNodes().isNotEmpty() }
         check(host.state.value.archive.single().other.finish == com.cliperoo.app.core.PaperFinish.CREASED)
+        click("My Paper")
+        val sheet = ui.onNode(hasContentDescription(" paper", substring = true) and hasClickAction())
+        sheet.performTouchInput { click(center) }
+        click("Received stickers")
+        click("Place ⭐ Lucky Star")
+        check(host.paperDraft.value?.paper?.stickers?.single()?.id == "star")
+        ui.onNodeWithText("Tools").assertExists()
+        click("Tools")
+        click("Remove selected sticker")
+        check(host.paperDraft.value?.paper?.stickers?.isEmpty() == true)
+        click("Received stickers")
+        ui.onNodeWithText("Place ⭐ Lucky Star").assertExists()
+        click("Close")
         service.destroy()
         val source = sample()
         ui.runOnUiThread { ui.activity.setContent {

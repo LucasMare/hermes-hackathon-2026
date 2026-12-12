@@ -18,8 +18,10 @@ data class ClipperNotificationMessage(
     val overlayOnly: Boolean = false,
 )
 
-data class AlertDelivery(val at: Long, val category: AlertCategory, val app: String?,
-                         val opportunity: String, val lineId: String)
+data class AlertDelivery(
+    val at: Long, val category: AlertCategory, val app: String?,
+    val opportunity: String, val lineId: String, val elapsed: Long? = null, val boot: Int? = null
+)
 
 internal data class AlertContext(
     val snapshot: BehavioralSnapshot,
@@ -42,7 +44,9 @@ internal data class AlertContext(
     val sessionAge: Long? = null,
 )
 
-internal data class AlertDecision(val reason: String, val message: ClipperNotificationMessage? = null)
+internal data class AlertDecision(
+    val reason: String, val message: ClipperNotificationMessage? = null, val retryAfterMs: Long? = null
+)
 
 class ClipperNotificationPolicy internal constructor(
     private val random: Random = Random.Default,
@@ -87,7 +91,7 @@ class ClipperNotificationPolicy internal constructor(
         val question = qualifyingOpening && age >= timing.openingDelay
         val canQuestion = options.intentionality && c.passiveOverlay && question && gates.question == 0L
         if (qualifyingOpening && options.intentionality && c.passiveOverlay && !question && gates.question == 0L)
-            return blocked("Waiting for the opening delay")
+            return AlertDecision("Waiting for the opening delay", retryAfterMs = timing.openingDelay - age)
         val reminder = if (options.wellbeing) moodTopic ?: sessionTopic else null
         val legacySessionKey = "session:$app:$start"
         val contextKey = if (timing.separateSessionMilestones) "$legacySessionKey:$sessionTopic" else legacySessionKey

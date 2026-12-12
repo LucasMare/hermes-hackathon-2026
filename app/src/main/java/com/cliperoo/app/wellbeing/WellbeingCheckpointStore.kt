@@ -99,7 +99,8 @@ internal object CheckpointJson {
                     runCatching {
                         val item = alerts.getJSONObject(index)
                         AlertDelivery(item.getLong("at"), AlertCategory.valueOf(item.getString("category")),
-                            item.optNullableString("app"), item.getString("opportunity"), item.getString("line"))
+                            item.optNullableString("app"), item.getString("opportunity"), item.getString("line"),
+                            item.optNullableLong("elapsed"), item.optNullableInt("boot"))
                     }.getOrNull()
                 }.takeLast(32),
                 firstQuestionDelivered = o.optBoolean("firstQuestionDelivered"),
@@ -139,6 +140,7 @@ internal object CheckpointJson {
             .put("alerts", JSONArray(checkpoint.alertDeliveries.map { item ->
                 JSONObject().put("at", item.at).put("category", item.category.name)
                     .put("app", item.app ?: JSONObject.NULL).put("opportunity", item.opportunity).put("line", item.lineId)
+                    .put("elapsed", item.elapsed).put("boot", item.boot)
             }))
             .put("firstQuestionDelivered", checkpoint.firstQuestionDelivered)
             .put("alertEpisode", checkpoint.alertEpisode)

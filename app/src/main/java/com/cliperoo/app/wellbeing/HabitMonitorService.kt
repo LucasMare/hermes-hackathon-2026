@@ -134,13 +134,15 @@ class HabitMonitorService : Service() {
                 val apps = store.load().selectedApps
                 val currentAccount = wellbeingAccount(applicationContext)
                 val reset = lastScreenReset
-                val invalid = currentAccount != account || reset != seenScreenReset ||
-                    kotlin.math.abs((now - lastWall) - (elapsed - lastElapsed)) > 2_000L
+                val changedClock = kotlin.math.abs((now - lastWall) - (elapsed - lastElapsed)) > 2_000L
+                val changedAccount = currentAccount != account
+                val invalid = changedAccount || reset != seenScreenReset || changedClock
                 if (invalid) {
                     account = currentAccount
                     seenScreenReset = reset
-                    foreground.reset(now)
+                    foreground.reset(if (changedAccount || changedClock) now else reset)
                     lastOpening = null
+                    lastSelectedForeground = null
                     lastEvaluation = null
                     openingCheckAt = null
                     nextEvaluation = elapsed
@@ -155,6 +157,7 @@ class HabitMonitorService : Service() {
                 val interactive = screenAvailable && !ClipperWorker.visible
                 val windowActive = overlay.showingAbove != null
                 overlayWindowState = overlay.windowState
+                overlayWindowError = overlay.lastWindowError
                 val previousStart = foreground.startedAt
                 val events = if (interactive && (optedIn() || request != null || windowActive ||
                         elapsed - lastSample >= 5_000L)) {
@@ -165,6 +168,7 @@ class HabitMonitorService : Service() {
                 val target = currentTarget(apps).takeIf { interactive }
                 sessionDuration = foreground.age(elapsed).takeIf { target != null }
                 foregroundSelected = detectedForeground in apps
+                if (target != null) lastSelectedForeground = target
                 if (target == null) openingCheckAt = null
                 else if (foreground.startedAt != previousStart || lastOpening != foreground.startedAt) {
                     lastOpening = foreground.startedAt
@@ -198,7 +202,9 @@ class HabitMonitorService : Service() {
                         lastEvaluation = gateway.evaluateFromBackground(apps, account)
                         lastSample = elapsed
                         val retry = lastEvaluation?.intervention == DELIVERY_UNAVAILABLE
+                        val policyRetry = lastEvaluation?.interventionRetryAfterMs
                         nextEvaluation = elapsed + when {
+                            policyRetry != null -> policyRetry.coerceIn(1L, 5_000L)
                             target == null -> 15_000L
                             retry -> 1_000L
                             else -> 5_000L
@@ -210,8 +216,10 @@ class HabitMonitorService : Service() {
                     optedIn() -> 1_000L
                     else -> 5_000L
                 }
-                val untilOpening = openingCheckAt?.minus(SystemClock.elapsedRealtime())?.coerceAtLeast(1L)
-                withTimeoutOrNull(minOf(pollInterval, untilOpening ?: pollInterval)) { wakeMonitor.receive() }
+                val clock = SystemClock.elapsedRealtime()
+                val untilOpening = openingCheckAt?.minus(clock)?.takeIf { it > 0 } ?: pollInterval
+                val untilEvaluation = (nextEvaluation - clock).takeIf { interactive && it > 0 } ?: pollInterval
+                withTimeoutOrNull(minOf(pollInterval, untilOpening, untilEvaluation)) { wakeMonitor.receive() }
             }
         }
         return START_NOT_STICKY
@@ -233,6 +241,7 @@ class HabitMonitorService : Service() {
         overlay.remove()
         detectedForeground = null
         foregroundSelected = false
+        lastSelectedForeground = null
         sessionDuration = null
         overlayWindowState = "Hidden"
         job.cancel()
@@ -251,6 +260,8 @@ class HabitMonitorService : Service() {
             private set
         @Volatile internal var overlayWindowState = "Hidden"
             private set
+        @Volatile internal var overlayWindowError: String? = null
+            private set
         @Volatile internal var overlayError: String? = null
             private set
         internal fun testOverlay(message: ClipperNotificationMessage, delayMs: Long): Boolean {
@@ -265,6 +276,8 @@ class HabitMonitorService : Service() {
             overlayTest.set(null)
             wakeMonitor.trySend(Unit)
         }
+        @Volatile internal var lastSelectedForeground: String? = null
+            private set
         @Volatile internal var foregroundSelected = false
             private set
         @Volatile internal var sessionDuration: Long? = null

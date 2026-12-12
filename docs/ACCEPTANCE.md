@@ -1,6 +1,14 @@
 # Release gates
 
-For the three-destination application, use the [current device acceptance checklist](HANDOFF.md#physical-acceptance). The gates below record the earlier integration baseline.
+Use the [V4 handoff](HANDOFF.md#v4-release-candidate) for the latest evidence and outstanding release gates. The original integration baseline is recorded below.
+
+## V4 device acceptance
+
+- Install the signed LIVE debug APK in place. Confirm the same account, current Paper, selected apps and historical memories survive. Confirm the notebook, paper holes, material selector, Settings, Clip-it and both bottom destinations fit at the handset's font size.
+- Open a fresh Paper draft from an empty area and from a sticker. Check the same sheet geometry while the tools are shown and collapsed. Import and crop a photo, then drag, pinch and rotate it. Verify Save, Don’t save and Cancel independently, including ongoing wellbeing changes.
+- In Settings, enable Living Clipper and start faster habit checks. Use a selected app with no active response pause. Observe a real automatic appearance under normal timing. Answer one question, ignore another and check app switch, lock, timeout, touch-through and process-restart behavior. Developer previews help isolate Android window failures.
+- With two phones on the same compatible Firebase backend, exchange without offers over BLE and repeat with offers. Test NFC where supported. Change an offer after the first confirmation, then confirm again on both phones. Check both Archives and the received-sticker tool. Repeat without restarting Bluetooth, switch roles, and record the precise result of the Nothing-host/Samsung-guest read.
+- Filter real folders by partial case-insensitive name, open a memory, edit the original live Paper and re-open the archived snapshot. Check old accounts and memories before approving rollout.
 
 ## Gate A — every merge (required)
 - `./gradlew assembleDebug testDebugUnitTest` succeeds (report exact results).

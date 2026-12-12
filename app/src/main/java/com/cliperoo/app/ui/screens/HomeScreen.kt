@@ -204,8 +204,9 @@ internal fun HomeScreen(
             editorDialog = null
         }
         "received" -> {
-            val received by produceState<ReceivedStickers?>(null, profile.id, state.archive) {
-                value = withContext(Dispatchers.IO) {
+            var received by remember(profile.id, state.archive) { mutableStateOf<ReceivedStickers?>(null) }
+            LaunchedEffect(profile.id, state.archive) {
+                received = withContext(Dispatchers.IO) {
                     if (live && state.archive.isEmpty()) StickerLibrary(context, profile.id).received()
                     else state.archive.receivedBy(profile.id)
                 }

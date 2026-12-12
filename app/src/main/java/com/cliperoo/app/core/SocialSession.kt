@@ -94,7 +94,7 @@ class SocialSession internal constructor(
             }
             cancellation.value = null
             status.value = SocialStatus(loading = true)
-            publish(local.value.copy(profile = Profile(), archive = emptyList()))
+            publish(local.value.copy(profile = Profile(), archive = emptyList(), wellbeing = WellbeingState(available = false)))
             try {
                 withContext(kotlinx.coroutines.NonCancellable) {
                     val uid = change()
@@ -109,7 +109,7 @@ class SocialSession internal constructor(
                 }
             } catch (error: Exception) {
                 if (previousUid != null && previousUid == currentUid() && previous.profile.id == previousUid) {
-                    publish(local.value.copy(profile = previous.profile, archive = previous.archive))
+                    publish(local.value.copy(profile = previous.profile, archive = previous.archive, wellbeing = previous.wellbeing))
                     status.value = status.value.copy(signedIn = true)
                 }
                 throw error

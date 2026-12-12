@@ -84,13 +84,10 @@ class WellbeingCoordinator internal constructor(
     ): BehavioralSnapshot = synchronized(stateLock) {
         val checkpointStore = checkpointStore.forEvaluation()
         val nowMs = clockProvider.currentTimeMillis()
-        val raw = checkpointStore.load()
-        val stored = raw.copy(
-            alertDeliveries = raw.alertDeliveries.filter { it.at in 0..nowMs },
-            alertCooldownResetAt = raw.alertCooldownResetAt.takeIf { it in 0..nowMs } ?: 0L,
-            alertBudgetResetAt = raw.alertBudgetResetAt.takeIf { it in 0..nowMs } ?: 0L,
-            lastNotifiedAtMs = raw.lastNotifiedAtMs?.takeIf { it in 0..nowMs }
-        )
+        val elapsed = clockProvider.elapsedRealtimeMillis()
+        val boot = clockProvider.bootCount()
+        val stored = checkpointStore.load().validAlertHistory(nowMs, elapsed, boot)
+
 
         if (allowManualTest && stored.manualTestStrain != null) {
             return BehavioralSnapshot(WellbeingState(stored.manualTestStrain), MonitoringAvailability.MANUAL_TEST,
@@ -138,8 +135,8 @@ class WellbeingCoordinator internal constructor(
             previousState = previous,
             checkpoint = stored,
             nowMs = nowMs,
-            elapsedRealtimeMs = clockProvider.elapsedRealtimeMillis(),
-            bootCount = clockProvider.bootCount(),
+            elapsedRealtimeMs = elapsed,
+            bootCount = boot,
             zoneId = clockProvider.zoneId(),
         ) { windowStartMs, contextStartMs, sanityStartMs ->
             val queryStart = if (contextStartMs < windowStartMs) contextStartMs else windowStartMs
@@ -165,6 +162,7 @@ class WellbeingCoordinator internal constructor(
             nextCheckpoint = nextCheckpoint.copy(lastNotifiedMood = null, alertEpisode = nowMs)
         }
         var intervention = "Foreground evaluation only"
+        var retryAfter: Long? = null
         if (notifyIfEligible || previewAlerts) {
             val evidence = alertEvidence(observed, selectedApps, stored, outcome, nowMs, clockProvider.zoneId(),
                 interactive(), ownPackage)
@@ -172,11 +170,13 @@ class WellbeingCoordinator internal constructor(
                 alertContext(evidence.copy(foreground = isAppInForeground)), nextCheckpoint, notificationOptions())
             val message = decision.message
             intervention = decision.reason
+            retryAfter = decision.retryAfterMs
             if (message != null && previewAlerts) intervention = "Eligible · ${message.category.name.lowercase()} · ${decision.reason}"
             else if (message != null) {
                 if (notifier.notify(message)) {
                     intervention = "Sent ${message.category.name.lowercase()} · ${decision.reason}"
-                    val delivery = AlertDelivery(nowMs, message.category, message.app, message.opportunity, message.lineId)
+                    val delivery = AlertDelivery(clockProvider.currentTimeMillis(), message.category, message.app,
+                        message.opportunity, message.lineId, clockProvider.elapsedRealtimeMillis(), boot)
                     nextCheckpoint = nextCheckpoint.copy(
                         alertDeliveries = (stored.alertDeliveries + delivery).takeLast(32),
                         firstQuestionDelivered = stored.firstQuestionDelivered || message.category == AlertCategory.INTENTION,
@@ -187,7 +187,7 @@ class WellbeingCoordinator internal constructor(
         }
 
         checkpointStore.save(nextCheckpoint)
-        val evaluated = outcome.snapshot.copy(intervention = intervention,
+        val evaluated = outcome.snapshot.copy(intervention = intervention, interventionRetryAfterMs = retryAfter,
             strainDelta = nextCheckpoint.rawStrain - stored.rawStrain)
         mutableSnapshot.value = evaluated
         return evaluated
@@ -209,7 +209,9 @@ class WellbeingCoordinator internal constructor(
     }
 
     fun loadSavedCheckpoint(): BehavioralCheckpoint = synchronized(stateLock) {
-        checkpointStore.load()
+        checkpointStore.load().validAlertHistory(
+            clockProvider.currentTimeMillis(), clockProvider.elapsedRealtimeMillis(), clockProvider.bootCount()
+        )
     }
 
     fun resetState() = synchronized(stateLock) {
@@ -236,3 +238,20 @@ class WellbeingCoordinator internal constructor(
 }
 
 internal const val DELIVERY_UNAVAILABLE = "Clipper delivery unavailable, or delivery conditions changed"
+
+
+/** Resolve wall timestamps for this boot from elapsed time. Legacy and pre-reboot records use wall time. */
+internal fun BehavioralCheckpoint.validAlertHistory(now: Long, elapsed: Long?, boot: Int?): BehavioralCheckpoint {
+    val valid = alertDeliveries.mapNotNull { item ->
+        val recorded = item.elapsed
+        val at = if (boot != null && item.boot == boot && elapsed != null && recorded != null &&
+            recorded in 0..elapsed) now - (elapsed - recorded) else item.at
+        item.copy(at = at).takeIf { at in 0..now }
+    }
+    return copy(
+        alertDeliveries = valid,
+        alertCooldownResetAt = alertCooldownResetAt.takeIf { it in 0..now } ?: 0,
+        alertBudgetResetAt = alertBudgetResetAt.takeIf { it in 0..now } ?: 0,
+        lastNotifiedAtMs = lastNotifiedAtMs?.takeIf { it in 0..now }
+    )
+}

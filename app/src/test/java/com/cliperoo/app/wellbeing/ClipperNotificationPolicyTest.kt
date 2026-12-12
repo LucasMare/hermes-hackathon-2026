@@ -132,6 +132,18 @@ class ClipperNotificationPolicyTest {
         assertEquals(AlertCategory.INTENTION, policy.evaluate(question, corrupted, enabled).message?.category)
     }
 
+    @Test fun sameBootCooldownSurvivesAWallClockChangeAndFallsBackAcrossReboot() {
+        val delivery = AlertDelivery(now, AlertCategory.INTENTION, "selected", "prior", "", elapsed = 50_000, boot = 5)
+        val state = BehavioralCheckpoint(alertDeliveries = listOf(delivery))
+        val moved = now - 60 * MINUTE_MS
+        val restored = CheckpointJson.decode(CheckpointJson.encode(state))
+        val sameBoot = restored.validAlertHistory(moved, 55_000, 5)
+        assertEquals(moved - 5_000, sameBoot.alertDeliveries.single().at)
+        assertEquals(115_000L, cooldowns(first.copy(now = moved), sameBoot, InterventionTiming.presentation).global)
+        assertTrue(restored.validAlertHistory(moved, 55_000, 6).alertDeliveries.isEmpty())
+        assertEquals(delivery, restored.validAlertHistory(now + 1, 200, 6).alertDeliveries.single())
+    }
+
     @Test fun aMoodEscalationCannotStealAFirstOpeningQuestion() {
         val policy = ClipperNotificationPolicy(Random(7), InterventionTiming.presentation)
         val opening = first.copy(sessionStart = now - 6_000, worsening = true, selectedLastSeen = now,

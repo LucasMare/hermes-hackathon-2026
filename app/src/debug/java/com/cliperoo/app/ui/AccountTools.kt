@@ -99,6 +99,7 @@ import kotlinx.coroutines.tasks.await
                             }?.also { FirebaseClientProvider.setSignedOut(context, false) }
                         }
                     }
+                    controller.refresh()
                 }
             }) { Text("Confirm $operation") } }
         )

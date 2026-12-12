@@ -239,9 +239,10 @@ private fun LivingClipperTools(controller: AppController) {
                 val checkpoint = gateway?.checkpoint() ?: return@withContext "LIVE wellbeing is required"
                 val now = System.currentTimeMillis()
                 val zone = java.time.ZoneId.systemDefault()
+                val lastTarget = foreground ?: HabitMonitorService.lastSelectedForeground
                 val evidence = NotificationResponses.enrich(context, AlertContext(
                     BehavioralSnapshot(WellbeingState(), MonitoringAvailability.ACTIVE), now, zone,
-                    app = foreground))
+                    app = lastTarget))
                 val gates = cooldowns(evidence, checkpoint, timing)
                 val options = AlertOptions.effective(context)
                 val local = java.time.Instant.ofEpochMilli(now).atZone(zone)
@@ -264,7 +265,8 @@ private fun LivingClipperTools(controller: AppController) {
                 buildString {
                     appendLine("Last successful intervention · ${last?.let { "${it.category.name.lowercase()} at ${java.time.Instant.ofEpochMilli(it.at)}" } ?: "none"}")
                     appendLine("Shared cooldown · ${seconds(gates.global)}")
-                    appendLine("App question cooldown · ${if (foreground == null) "no foreground app" else seconds(maxOf(gates.question, gates.global))}")
+                    appendLine(if (lastTarget == null) "App question cooldown · no monitored app"
+                        else "App question cooldown ($lastTarget) · ${seconds(gates.question)}")
                     appendLine("Casual cooldown · ${seconds(gates.casual)}")
                     appendLine("Today · $contextUsed/${timing.dailyContextual} contextual · ${delivered.size - contextUsed}/${timing.dailyCompanion} casual")
                     append("Next contextual opportunity · ")
@@ -284,17 +286,18 @@ private fun LivingClipperTools(controller: AppController) {
     Text("Start faster habit checks in Settings. For a window test, turn on the five-second delay and switch to a selected app.")
     Text("Overlay permission · ${if (permission) "granted" else "unavailable"}")
     val material = com.cliperoo.app.ui.components.ClipperAppearance.read(context)
-    val actualMood = HabitMonitorService.lastEvaluation?.wellbeing?.mood ?: controller.state.value.wellbeing.mood
+    val current by controller.state.collectAsStateWithLifecycle()
+    val actualMood = HabitMonitorService.lastEvaluation?.wellbeing?.mood ?: current.wellbeing.mood
     val asset = com.cliperoo.app.ui.components.clipperDrawableFor(actualMood, material)
     Text("Monitoring service · ${if (HabitMonitorService.running) "running" else "stopped"}")
-    Text("Detected foreground · ${foreground ?: "unknown"} · ${if (HabitMonitorService.foregroundSelected) "selected" else "not selected"}")
+    Text("Detected foreground · ${foreground ?: if (ClipperWorker.visible) context.packageName else "unknown"} · ${if (HabitMonitorService.foregroundSelected) "selected" else "not selected"}")
     Text("Last detected opening · ${HabitMonitorService.lastOpening?.let(java.time.Instant::ofEpochMilli) ?: "none"}")
     Text("Current session · ${HabitMonitorService.sessionDuration?.let { "${it / 1000}s" } ?: "none"}")
     Text("Clipper · ${material.title} · ${actualMood.name.lowercase()} · ${context.resources.getResourceEntryName(asset)}")
     Text("Last policy result · ${decision ?: "none"}")
     Text("Last rendering result · ${HabitMonitorService.overlayResult ?: "none"}")
     Text("Last overlay error · ${error ?: "none"}")
-    Text("WindowManager · $window")
+    Text("WindowManager · $window · last error ${HabitMonitorService.overlayWindowError ?: "none"}")
     Text(eligibility)
     Text("Last answer · ${response ?: "none"}")
     Text("Timing · opening ${timing.openingDelay / 1000}s · reminders ${timing.gentleAfter / MINUTE_MS} and ${timing.strongAfter / MINUTE_MS} min")

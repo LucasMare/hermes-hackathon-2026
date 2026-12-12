@@ -150,7 +150,7 @@ class AppController(
                     before.wellbeing.copy(available = false)
                 }
                 val current = state.value
-                if (current.selectedApps == before.selectedApps) {
+                if (current.selectedApps == before.selectedApps && current.profile.id == before.profile.id) {
                     mutable.value = current.copy(wellbeing = result)
                 }
             }

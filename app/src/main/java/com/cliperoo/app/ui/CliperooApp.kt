@@ -229,9 +229,21 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                 "Demo habits".takeIf { controller.wellbeing.mode == Mode.DEMO },
                                 "Demo CLIP".takeIf { !isLiveSocial }
                             ).joinToString(" · ").ifBlank { null })
-                    } else
-
-                    Column(
+                    } else if (cabinet) {
+                        ArchiveScreen(
+                            state = state,
+                            socialMode = controller.social.mode,
+                            socialStatus = socialStatus,
+                            onSignIn = ::signInAndLoadArchive,
+                            onRefreshArchive = {
+                                scope.launch {
+                                    if (!controller.session.state.value.signedIn) controller.session.signIn()
+                                    if (controller.session.state.value.signedIn) controller.session.refreshArchive()
+                                }
+                            },
+                            onOpenClip = { requestTabChange(CliperooTab.CLIP) }
+                        )
+                    } else Column(
                         modifier = Modifier
                             .widthIn(max = 600.dp)
                             .fillMaxSize()

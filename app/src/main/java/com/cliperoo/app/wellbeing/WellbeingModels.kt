@@ -142,5 +142,6 @@ data class BehavioralSnapshot(
     val evaluatedAtMs: Long = 0L,
     val mode: Mode = Mode.LIVE,
     val intervention: String = "",
+    val interventionRetryAfterMs: Long? = null,
     val strainDelta: Double = 0.0,
 )

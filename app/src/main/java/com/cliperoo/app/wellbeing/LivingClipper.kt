@@ -67,6 +67,8 @@ internal class LivingClipperWindow(private val context: Context) {
         private set
     @Volatile var windowState = "Hidden"
         private set
+    @Volatile var lastWindowError: String? = null
+        private set
     @Volatile var lastError: String? = null
         private set
 
@@ -164,7 +166,7 @@ internal class LivingClipperWindow(private val context: Context) {
                 bubble.alpha = 0f
                 pointer.alpha = 0f
             }
-            manager.addView(view, layout(manager, passiveAlpha, touchable = false))
+            attach(manager, view, layout(manager, passiveAlpha, touchable = false))
             root = view
             showingAbove = packageName
             if (question) {
@@ -187,7 +189,7 @@ internal class LivingClipperWindow(private val context: Context) {
                     }
                 }
                 // Outside these three rows touches reach the foreground app, including the speech panel.
-                manager.addView(strip, layout(manager, 1f, touchable = true, topOffset = view.measuredHeight))
+                attach(manager, strip, layout(manager, 1f, touchable = true, topOffset = view.measuredHeight))
                 controls = strip
             }
             windowState = if (question) "Showing question" else "Showing passive message"
@@ -267,9 +269,18 @@ internal class LivingClipperWindow(private val context: Context) {
         detach(strip)
     }
 
+    private fun attach(manager: WindowManager, view: View, params: WindowManager.LayoutParams) {
+        try {
+            manager.addView(view, params)
+        } catch (error: RuntimeException) {
+            lastWindowError = "Window attach · ${error.javaClass.simpleName}"
+            throw error
+        }
+    }
+
     private fun detach(view: View) {
         runCatching { windows?.removeViewImmediate(view) }.onFailure {
-            lastError = "Overlay removal · ${it.javaClass.simpleName}"
+            lastWindowError = "Window removal · ${it.javaClass.simpleName}"
         }
     }
 

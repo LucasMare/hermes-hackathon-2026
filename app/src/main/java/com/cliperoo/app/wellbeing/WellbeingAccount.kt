@@ -18,10 +18,11 @@ internal fun wellbeingAccount(context: Context): String {
 internal fun wellbeingPrefs(context: Context, name: String, account: String = wellbeingAccount(context)):
     android.content.SharedPreferences {
     val index = context.getSharedPreferences("cliperoo_wellbeing_identity", Context.MODE_PRIVATE)
-    val existing = index.getString(name, null)
-    if (existing == null && account != SIGNED_OUT) {
-        index.edit().putString(name, account).commit()
-    }
-    val suffix = if ((existing ?: index.getString(name, null)) == account) "" else "_$account"
+    val owner = index.getString("legacy-owner", null) ?: index.getString("cliperoo_wellbeing_v1", null)
+        ?: index.getString("clipper_responses", null) ?: account.takeUnless { it == SIGNED_OUT }
+    val durableOwner = if (owner != null && !index.contains("legacy-owner")) {
+        owner.takeIf { index.edit().putString("legacy-owner", it).commit() }
+    } else owner
+    val suffix = if (durableOwner == account) "" else "_$account"
     return context.getSharedPreferences(name + suffix, Context.MODE_PRIVATE)
 }

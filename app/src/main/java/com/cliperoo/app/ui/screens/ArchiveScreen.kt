@@ -78,6 +78,10 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
                     colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text("All folders") }
             }
         }
+        if (socialMode == Mode.DEMO) {
+            Text("Demo CLIP", Modifier.padding(top = 5.dp), color = DeskIvory,
+                style = MaterialTheme.typography.labelMedium)
+        }
         if (socialMode == Mode.LIVE && !socialStatus.signedIn) {
             Button(onClick = onSignIn, enabled = !socialStatus.loading) { Text("Sign in to load Archive") }
         }
