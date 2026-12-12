@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +68,8 @@ fun PaperEditorScreen(
     onSaveProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedStickerId by remember { mutableStateOf<String?>(null) }
+    var selectedStickerId by remember(state.profile.id) { mutableStateOf<String?>(null) }
+    var showGestures by rememberSaveable { mutableStateOf(true) }
     val isLiveSocial = controller.social.mode == Mode.LIVE
     val canEdit = draftReady && (!isLiveSocial || (socialStatus.signedIn && !socialStatus.loading))
 
@@ -139,17 +141,13 @@ fun PaperEditorScreen(
         PaperSheet(
             paper = state.profile.paper,
             wellbeing = state.wellbeing,
-            onStickerMove = if (canEdit) { id, x, y -> controller.movePaperSticker(id, x, y) } else null,
+            onStickerTransform = if (canEdit) { sticker ->
+                controller.movePaperSticker(sticker.id, sticker.x, sticker.y, sticker.rotation, sticker.scale)
+            } else null,
             ownerName = state.profile.name.ifBlank { null },
             showClipper = true,
             selectedStickerId = selectedStickerId,
-            onStickerTap = if (canEdit) {
-                { sticker: Sticker ->
-                    selectedStickerId = sticker.id
-                }
-            } else {
-                null
-            },
+            onStickerTap = if (canEdit) { sticker: Sticker? -> selectedStickerId = sticker?.id } else null,
             height = 285.dp
         )
 
@@ -207,59 +205,23 @@ fun PaperEditorScreen(
             }
         }
 
-        // Selected sticker detail bar (if user tapped a sticker on the sheet)
-        val activeSticker = state.profile.paper.stickers.firstOrNull { it.id == selectedStickerId }
-        if (activeSticker != null) {
-            Adjust("Across", activeSticker.x, 0f..1f, canEdit) {
-                controller.movePaperSticker(activeSticker.id, it, activeSticker.y)
-            }
-            Adjust("Down", activeSticker.y, 0f..1f, canEdit) {
-                controller.movePaperSticker(activeSticker.id, activeSticker.x, it)
-            }
-            Adjust("Size", activeSticker.scale, .5f..2f, canEdit) {
-                controller.movePaperSticker(activeSticker.id, activeSticker.x, activeSticker.y, scale = it)
-            }
-            Adjust("Angle", activeSticker.rotation.coerceIn(-180f, 180f), -180f..180f, canEdit) {
-                controller.movePaperSticker(activeSticker.id, activeSticker.x, activeSticker.y, rotation = it)
-            }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = CliperooColors.DeskSurfaceElevated,
-                border = BorderStroke(1.dp, CliperooColors.SagePrimary.copy(alpha = 0.4f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text((stickerCatalog[activeSticker.id] ?: "Photo"), fontSize = 22.sp)
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stickerLabel(activeSticker.id),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CliperooColors.ForestInk
-                        )
-                        Text(
-                            text = "Position ${(activeSticker.x * 100).toInt()}%, ${(activeSticker.y * 100).toInt()}% • ${activeSticker.rotation.toInt()}°",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CliperooColors.MutedInk
-                        )
-                    }
-                    TextButton(
-                        enabled = canEdit,
-                        onClick = {
-                            controller.toggleSticker(activeSticker.id)
-
-                            selectedStickerId = null
-                        }
-                    ) {
-                        Text("Remove", color = CliperooColors.Terracotta)
-                    }
-                }
+        if (canEdit && showGestures) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Drag to move. Pinch to resize. Twist to rotate.",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = CliperooColors.MutedInk)
+                TextButton({ showGestures = false }) { Text("Dismiss") }
             }
         }
+        val activePhoto = state.profile.paper.photos.firstOrNull { it.image.id == selectedStickerId }
+        val activeSticker = state.profile.paper.stickers.firstOrNull { it.id == selectedStickerId }
+        if (activePhoto != null || activeSticker != null) TextButton(
+            enabled = canEdit,
+            onClick = {
+                activePhoto?.let { controller.removePhoto(it.image) }
+                activeSticker?.let { controller.toggleSticker(it.id) }
+                selectedStickerId = null
+            }
+        ) { Text("Remove selected sticker") }
 
         SectionCard("Photo stickers", "Up to four photos and eight stickers total. Only finished stickers on this Paper are shared when you CLIP.") {
             StickerStudio(state, savedPaper, retainedPhotos, controller, canEdit, selectedStickerId,

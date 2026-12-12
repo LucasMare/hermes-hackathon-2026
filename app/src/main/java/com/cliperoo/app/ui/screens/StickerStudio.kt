@@ -92,15 +92,6 @@ internal fun StickerStudio(
             if (current in received) Text("Collected from a CLIP")
             if (placed == null) {
                 OutlinedButton(onClick = { place(PhotoSticker(current)) }, enabled = usable) { Text("Place on Paper") }
-            } else {
-                Text("Position and size", style = MaterialTheme.typography.titleSmall)
-                Adjust("Across", placed.x, 0f..1f, usable) { place(placed.copy(x = it)) }
-                Adjust("Down", placed.y, 0f..1f, usable) { place(placed.copy(y = it)) }
-                Adjust("Size", placed.scale, .5f..2f, usable) { place(placed.copy(scale = it)) }
-                Adjust("Angle", placed.rotation, -180f..180f, usable) { place(placed.copy(rotation = it)) }
-                TextButton(onClick = { controller.removePhoto(current) }, enabled = usable) {
-                    Text("Remove from Paper")
-                }
             }
             if ((current in saved.orEmpty() || current in retained) && placed == null && savedPaper.photos.none { it.image == current }) {
                 TextButton(enabled = usable, onClick = {
