@@ -83,16 +83,11 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     val scope = rememberCoroutineScope()
     val isLiveSocial = controller.social.mode == Mode.LIVE
 
-    val isFreshProfile = state.profile.name.isBlank() &&
-        state.selectedApps.isEmpty() &&
-        state.profile.paper.stickers.isEmpty() &&
-        state.archive.isEmpty()
-
     val context = androidx.compose.ui.platform.LocalContext.current
     val settings = remember { context.getSharedPreferences("cliperoo_ui", android.content.Context.MODE_PRIVATE) }
-    val welcomeKey = "welcome_done_${controller.social.mode}"
+    val welcomeKey = "privacy_explained_v2"
     var showOnboarding by rememberSaveable {
-        mutableStateOf(isFreshProfile && !settings.getBoolean(welcomeKey, false))
+        mutableStateOf(!settings.getBoolean(welcomeKey, false))
     }
     fun finishWelcome() {
         settings.edit().putBoolean(welcomeKey, true).apply()
@@ -102,7 +97,6 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     LaunchedEffect(openHome) {
         if (openHome > 0) {
             currentTab = CliperooTab.HOME.name
-            showOnboarding = false
         }
     }
     var hasUnsavedLiveChanges by rememberSaveable { mutableStateOf(false) }
@@ -110,8 +104,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     var pendingLeaveTab by remember { mutableStateOf<CliperooTab?>(null) }
 
     // In live social mode, sign in once per activity session and fetch initial cloud archive
-    LaunchedEffect(isLiveSocial) {
-        if (isLiveSocial && !controller.session.state.value.signedIn) {
+    LaunchedEffect(isLiveSocial, showOnboarding) {
+        if (!showOnboarding && isLiveSocial && !controller.session.state.value.signedIn) {
             controller.session.signIn()
             if (controller.session.state.value.signedIn) {
                 controller.session.refreshArchive()
@@ -148,11 +142,6 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
         if (showOnboarding) {
             Scaffold(containerColor = CliperooColors.DeskBackground) { padding ->
                 OnboardingScreen(
-                    state = state,
-                    socialStatus = socialStatus,
-                    controller = controller,
-                    onSignIn = ::signInAndLoadArchive,
-                    onLiveSaveAndFinish = { saveLiveProfile(::finishWelcome) },
                     onFinish = ::finishWelcome,
                     modifier = Modifier.padding(padding)
                 )
@@ -302,6 +291,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                 onOpenClip = { requestTabChange(CliperooTab.CLIP) }
                             )
                             CliperooTab.APPS -> AppsScreen(
+                                onPrivacy = { showOnboarding = true },
                                 state = state,
                                 controller = controller
                             )
