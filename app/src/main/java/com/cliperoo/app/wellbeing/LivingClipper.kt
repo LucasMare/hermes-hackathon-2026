@@ -254,11 +254,12 @@ internal class LivingClipperWindow(private val context: Context) {
 
     private fun schedule(view: FrameLayout, animate: Boolean, duration: Int, question: Boolean = false) {
         expire?.let(handler::removeCallbacks)
-        val flags = AccessibilityManager.FLAG_CONTENT_TEXT or
-            if (question) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0
-        val accessibility = context.getSystemService(AccessibilityManager::class.java)
-        val timeout = if (Build.VERSION.SDK_INT >= 29) accessibility?.getRecommendedTimeoutMillis(duration, flags)
-            ?: duration else duration
+        val timeout = if (Build.VERSION.SDK_INT >= 29) {
+            val flags = AccessibilityManager.FLAG_CONTENT_TEXT or
+                if (question) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0
+            context.getSystemService(AccessibilityManager::class.java)?.getRecommendedTimeoutMillis(duration, flags)
+                ?: duration
+        } else duration
         expire = Runnable { finish(view, animate) }.also { handler.postDelayed(it, timeout.toLong()) }
     }
 

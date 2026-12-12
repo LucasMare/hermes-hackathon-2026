@@ -139,5 +139,26 @@ class ClipperNotificationPolicyTest {
             policy.evaluate(outside, spent, enabled.copy(companion = true)).message?.category)
     }
 
+    @Test fun presentationAppAndCompanionCooldownsKeepTheirOwnLimits() {
+        val policy = ClipperNotificationPolicy(Random(1), InterventionTiming.presentation)
+        val returned = first.copy(sessionStart = now - 7_000, openings = 3)
+        val oldQuestion = AlertDelivery(now - 4 * MINUTE_MS, AlertCategory.INTENTION, "selected", "old-opening", "")
+        val state = seenFirst.copy(alertDeliveries = listOf(oldQuestion))
+        assertEquals("Question cooldown for this app", policy.evaluate(returned, state, enabled).reason)
+        assertEquals(AlertCategory.INTENTION,
+            policy.evaluate(returned.copy(app = "another"), state, enabled).message?.category)
+        val atFiveMinutes = returned.copy(now = now + MINUTE_MS, sessionStart = now + MINUTE_MS - 7_000)
+        assertEquals(AlertCategory.INTENTION, policy.evaluate(atFiveMinutes, state, enabled).message?.category)
+
+        val engaged = AlertContext(clean, now, zone, engaged = true)
+        val companion = AlertDelivery(now - 9 * MINUTE_MS, AlertCategory.COMPANION, null, "older-dialogue", "")
+        val companionOptions = enabled.copy(companion = true)
+        assertEquals("Companion notification cooldown", policy.evaluate(engaged,
+            seenFirst.copy(alertDeliveries = listOf(companion)), companionOptions).reason)
+        val four = List(4) { companion.copy(at = now - (20 + it * 15) * MINUTE_MS, opportunity = "previous:$it") }
+        assertEquals("Daily companion allowance or contextual reserve reached", policy.evaluate(engaged,
+            seenFirst.copy(alertDeliveries = four), companionOptions).reason)
+    }
+
     private fun ClipperNotificationMessage.at(time: Long) = AlertDelivery(time, category, app, opportunity, lineId)
 }

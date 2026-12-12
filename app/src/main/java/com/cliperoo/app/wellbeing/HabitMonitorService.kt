@@ -84,10 +84,10 @@ class HabitMonitorService : Service() {
             var sampledAt = 0L
             var foregroundInvalidAfter = cursor
             fun optedIn() = LivingClipperPreference.enabled(applicationContext)
-            fun clearForeground() {
+            fun clearForeground(invalidBefore: Long? = null) {
                 foreground = null
                 detectedForeground = null
-                foregroundInvalidAfter = System.currentTimeMillis()
+                if (invalidBefore != null) foregroundInvalidAfter = maxOf(foregroundInvalidAfter, invalidBefore)
             }
             fun sampleForeground(now: Long, events: UsageQueryResult) {
                 val floor = maxOf(foregroundInvalidAfter, lastScreenReset)
@@ -137,13 +137,22 @@ class HabitMonitorService : Service() {
                 }
                 val apps = store.load().selectedApps
                 val request = if (BuildConfig.DEBUG) overlayTest.get() else null
-                val interactive = power.isInteractive && !ClipperWorker.visible &&
+                val screenAvailable = power.isInteractive &&
                     getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+                val internalVisible = ClipperWorker.visible
+                val interactive = screenAvailable && !internalVisible
                 val windowActive = overlay.showingAbove != null
                 overlayWindowState = overlay.windowState
                 val needsContext = request != null || windowActive || optedIn()
-                if (!interactive || lastScreenReset > sampledAt) {
-                    clearForeground()
+                if (!screenAvailable || lastScreenReset > sampledAt || internalVisible) {
+                    // Android may resume the next app before MainActivity.onStop. Preserve that
+                    // resume when hiding our own activity, while still discarding pre-lock events.
+                    val invalidBefore = when {
+                        !screenAvailable -> now
+                        lastScreenReset > sampledAt -> lastScreenReset
+                        else -> null
+                    }
+                    clearForeground(invalidBefore)
                     openingCheckAt = null
                 }
                 val events = if (interactive && (needsContext || openingCheckAt?.let { now >= it } == true || now - lastSample >= 5_000)) {
@@ -157,10 +166,11 @@ class HabitMonitorService : Service() {
                 if (request != null && SystemClock.elapsedRealtime() >= request.due &&
                     overlayTest.compareAndSet(request, null)) {
                     val target = currentTarget(apps)
-                    overlayError = if (!interactive || target == null || !overlay.canShow()) {
-                        "Open a selected, eligible app with overlay permission enabled"
-                    } else {
-                        withContext(Dispatchers.Main.immediate) {
+                    overlayError = when {
+                        !interactive -> "Cliperoo is visible or the device is locked"
+                        target == null -> "Foreground is unknown or outside selected, eligible apps"
+                        !overlay.canShow() -> "Display-over-other-apps permission is unavailable"
+                        else -> withContext(Dispatchers.Main.immediate) {
                             manualOverlay = !stopping && overlay.show(request.message, target, test = true)
                             overlay.lastError ?: if (!manualOverlay) "An appearance is already active" else null
                         }

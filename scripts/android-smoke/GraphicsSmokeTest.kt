@@ -61,6 +61,41 @@ class GraphicsSmokeTest {
         assertTrue(manager.activeNotifications.single().notification.actions.isNullOrEmpty())
     }
 
+    @Test fun questionWindowRefusesMissingPermissionAndCleansUpAfterReplyOrTimeout() {
+        val window = com.cliperoo.app.wellbeing.LivingClipperWindow(app)
+        val message = com.cliperoo.app.wellbeing.ClipperNotificationMessage(
+            ClipperMood.HAPPY, "A question", "What did we come here for?",
+            com.cliperoo.app.wellbeing.AlertCategory.INTENTION
+        )
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+        assertFalse(window.show(message, "com.example.selected", test = true))
+        assertEquals("Hidden", window.windowState)
+
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        shadowOf(app.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
+        assertTrue(window.lastError, window.show(message, "com.example.selected", test = true))
+        assertFalse(window.show(message, "com.example.selected", test = true))
+        val manager = app.getSystemService(android.view.WindowManager::class.java)
+        val shadow = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowWindowManagerImpl>(manager)
+        val strip = shadow.views.filterIsInstance<android.widget.LinearLayout>().single()
+        val specific = strip.getChildAt(0)
+        val another = strip.getChildAt(1)
+        assertTrue(specific.performClick())
+        another.performClick()
+        assertEquals("Showing reply", window.windowState)
+        assertEquals("Something specific (test)", com.cliperoo.app.wellbeing.NotificationResponses.last(app))
+        val looper = shadowOf(android.os.Looper.getMainLooper())
+        looper.idleFor(java.time.Duration.ofSeconds(4))
+        assertEquals("Hidden", window.windowState)
+        assertTrue(shadow.views.isEmpty())
+
+        assertTrue(window.show(message, "com.example.selected", test = true))
+        looper.idleFor(java.time.Duration.ofSeconds(16))
+        assertEquals("Hidden", window.windowState)
+        assertEquals("Something specific (test)", com.cliperoo.app.wellbeing.NotificationResponses.last(app))
+        assertTrue(shadow.views.isEmpty())
+    }
+
     @Test fun cropCompressionLibraryAndPeerRendering() {
         val source = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
         val random = java.util.Random(1)
