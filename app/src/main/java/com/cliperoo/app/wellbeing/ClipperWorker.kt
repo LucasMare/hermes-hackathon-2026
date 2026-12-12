@@ -61,9 +61,12 @@ data class AlertOptions(
 class ClipperWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
         val context = applicationContext
+        val monitorHandlingInterventions = HabitMonitorService.running &&
+            context.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
+            context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
         if (!AlertOptions.effective(context).permits(BuildConfig.USAGE_MODE == "LIVE",
                 AndroidUsageAccessChecker(context).isNotificationPermissionGranted(), LocalTime.now().hour)
-            || visible || isStopped || HabitMonitorService.running) return Result.success()
+            || visible || isStopped || monitorHandlingInterventions) return Result.success()
         val apps = LocalJsonStore(context).load().selectedApps
         if (apps.isNotEmpty()) {
             val evaluated = AndroidWellbeingGateway(context).evaluateFromBackground(apps)

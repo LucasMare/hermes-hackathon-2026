@@ -23,13 +23,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -37,9 +38,14 @@ import androidx.compose.ui.unit.sp
 import com.cliperoo.app.core.AppController
 import com.cliperoo.app.core.LocalState
 import com.cliperoo.app.core.Mode
+import com.cliperoo.app.core.PaperFinish
 import com.cliperoo.app.core.SocialStatus
 import com.cliperoo.app.core.Sticker
 import com.cliperoo.app.core.stickerCatalog
+import com.cliperoo.app.core.collectedSticker
+import com.cliperoo.app.data.StickerLibrary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.cliperoo.app.ui.components.CheckInkIcon
 import com.cliperoo.app.ui.components.LiveSignInGateCard
 import com.cliperoo.app.ui.components.PaperSheet
@@ -65,18 +71,21 @@ fun PaperEditorScreen(
     val isLiveSocial = controller.social.mode == Mode.LIVE
     val canEdit = draftReady && (!isLiveSocial || (socialStatus.signedIn && !socialStatus.loading))
 
-    // Derive received friend signatures from completed Archive events without altering originals
-    val receivedSignatures = remember(state.archive) {
-        state.archive.mapNotNull { event ->
-            val sig = event.other.signature
-            if (sig in stickerCatalog) {
-                sig to event.other.name.ifBlank { "Friend" }
-            } else {
-                null
-            }
-        }.distinctBy { it.first }
+    val context = LocalContext.current
+    val library = remember(state.profile.id) { StickerLibrary(context, state.profile.id) }
+    var personalStickers by remember(library) { mutableStateOf<Set<String>>(emptySet()) }
+    var retainedPhotos by remember(library) { mutableStateOf(emptyList<com.cliperoo.app.core.StickerImage>()) }
+    LaunchedEffect(library, savedPaper, draftReady) {
+        if (draftReady) withContext(Dispatchers.IO) { library.retainSavedPlacements(savedPaper) }
+        personalStickers = withContext(Dispatchers.IO) { library.retainedStickerIds() }
+        retainedPhotos = withContext(Dispatchers.IO) { library.retainedImages() }
     }
-    val receivedSigIds = remember(receivedSignatures) { receivedSignatures.map { it.first }.toSet() }
+    val collectedStickers = remember(state.archive) {
+        state.archive.mapNotNull { event ->
+            event.other.collectedSticker()?.let { it to event.other.name.ifBlank { "Friend" } }
+        }.distinctBy { it.first }.toMap()
+    }
+    val shelf = (savedPaper.stickers.map { it.id } + personalStickers + collectedStickers.keys).distinct()
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -136,7 +145,7 @@ fun PaperEditorScreen(
             selectedStickerId = selectedStickerId,
             onStickerTap = if (canEdit) {
                 { sticker: Sticker ->
-                    selectedStickerId = if (selectedStickerId == sticker.id) null else sticker.id
+                    selectedStickerId = sticker.id
                 }
             } else {
                 null
@@ -253,26 +262,27 @@ fun PaperEditorScreen(
         }
 
         SectionCard("Photo stickers", "Up to four photos and eight stickers total. Only finished stickers on this Paper are shared when you CLIP.") {
-            StickerStudio(state, savedPaper, controller, canEdit, selectedStickerId) { selectedStickerId = it }
+            StickerStudio(state, savedPaper, retainedPhotos, controller, canEdit, selectedStickerId,
+                select = { selectedStickerId = it }, forgetRetained = { retainedPhotos = retainedPhotos - it })
         }
 
         SectionCard("Paper design", "Choose a pattern and add your own color.") {
-            PaperDesignPicker(state.profile.paper, canEdit, controller::style, controller::paperColor)
+            PaperDesignPicker(state.profile.paper, PaperFinish.from(state.wellbeing), canEdit,
+                controller::style, controller::paperColor)
         }
 
-        // Received friend signatures shelf (if any CLIP events exist)
-        if (receivedSignatures.isNotEmpty()) {
+        if (shelf.isNotEmpty()) {
             SectionCard(
-                title = "Collected stickers",
-                subtitle = "Tap a collected sticker to place it on your Paper."
+                title = "Saved and collected stickers",
+                subtitle = "Tap a sticker to place it or remove it from this Paper."
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    receivedSignatures.chunked(4).forEach { row ->
+                    shelf.chunked(4).forEach { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            row.forEach { (sigId, friendName) ->
+                            row.forEach { sigId ->
                                 val placed = state.profile.paper.stickers.any { it.id == sigId }
                                 Surface(
                                     modifier = Modifier
@@ -295,7 +305,7 @@ fun PaperEditorScreen(
                                     ) {
                                         Text((stickerCatalog[sigId] ?: "Photo"), fontSize = 20.sp)
                                         Text(
-                                            text = "From $friendName",
+                                            text = collectedStickers[sigId]?.let { "From $it" } ?: stickerLabel(sigId),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = CliperooColors.ForestInk
                                         )

@@ -50,7 +50,10 @@ internal fun overlayForeground(events: List<UsageEventRecord>, starting: String?
 }
 
 private val sensitivePackage = Regex(
-    "bank|wallet|payment|paypal|venmo|cashapp|revolut|wise|finance|credit|broker|crypto|credential|auth|password|passkey|keepass|bitwarden|lastpass|dashlane|1password|keychain|permission|systemui|settings|packageinstaller|[.]pay([.]|$)|[.]gms([.]|$)"
+    "bank|wallet|payment|paypal|venmo|cashapp|revolut|wise|finance|credit|broker|crypto|" +
+        "hsbc|barclays|natwest|wellsfargo|jpmc|chase|citibank|americanexpress|banca|raiffeisen|btpay|" +
+        "credential|auth|password|passkey|keepass|bitwarden|lastpass|dashlane|1password|keychain|" +
+        "duosecurity|microsoft[.]aad|permission|systemui|settings|packageinstaller|[.]pay([.]|$)|[.]gms([.]|$)"
 )
 
 internal fun overlayPackageAllowed(active: String?, selected: Set<String>, ownPackage: String): Boolean {
@@ -80,6 +83,8 @@ internal class LivingClipperWindow(private val context: Context) {
         context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false &&
         !ClipperWorker.visible
 
+    // The requested position is the physical right edge in every locale.
+    @android.annotation.SuppressLint("RtlHardcoded")
     fun show(message: ClipperNotificationMessage, packageName: String): Boolean {
         if (root != null) return false
         if (!canShow()) {

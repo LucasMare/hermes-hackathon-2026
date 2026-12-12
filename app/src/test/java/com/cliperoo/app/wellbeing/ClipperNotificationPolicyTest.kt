@@ -99,5 +99,22 @@ class ClipperNotificationPolicyTest {
         assertEquals(ClipperMood.EXHAUSTED, policy.evaluate(tired, seenFirst, enabled).message?.mood)
     }
 
+    @Test fun livingClipperPreservesNativeQuestionPriorityAndSharesTheDeliveryBudget() {
+        val foregroundContext = first.copy(passiveOverlay = true)
+        val question = policy.evaluate(foregroundContext, BehavioralCheckpoint(), enabled).message!!
+        assertEquals(AlertCategory.INTENTION, question.category)
+        assertFalse(question.overlayOnly)
+
+        val companion = policy.evaluate(foregroundContext, seenFirst, enabled).message!!
+        assertEquals(AlertCategory.COMPANION, companion.category)
+        assertEquals("selected", companion.app)
+        assertTrue(companion.overlayOnly)
+        assertNull(policy.evaluate(foregroundContext.copy(passiveOverlay = false), seenFirst, enabled).message)
+        val delivered = seenFirst.copy(alertDeliveries = listOf(companion.at(now - 5_000)))
+        assertNull(policy.evaluate(foregroundContext, delivered, enabled).message)
+        assertEquals(AlertCategory.INTENTION,
+            policy.evaluate(foregroundContext.copy(openings = 3), delivered, enabled).message?.category)
+    }
+
     private fun ClipperNotificationMessage.at(time: Long) = AlertDelivery(time, category, app, opportunity, lineId)
 }

@@ -1,5 +1,6 @@
 package com.cliperoo.app.data
 
+import com.cliperoo.app.core.StickerGift
 import com.cliperoo.app.core.validPaperColor
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PhotoSticker
@@ -506,8 +507,10 @@ class FirestoreSocialBackend(
         val name = (map[FirestoreFields.NAME] as? String).orEmpty()
         val signature = (map[FirestoreFields.SIGNATURE] as? String) ?: "moon"
         val paperMap = map[FirestoreFields.PAPER] as? Map<String, Any?> ?: emptyMap()
+        val giftMap = map["gift"] as? Map<*, *>
+        val gift = StickerGift.read(giftMap?.get("kind") as? String, (giftMap?.get("index") as? Number)?.toInt())
         return PaperSnapshot(userId = userId, name = name, signature = signature, paper = parsePaper(paperMap),
-            finish = PaperFinish.read(map["finish"] as? String))
+            finish = PaperFinish.read(map["finish"] as? String), gift = gift)
     }
 
     private fun snapshotToMap(snapshot: PaperSnapshot): Map<String, Any> = hashMapOf(
@@ -515,7 +518,10 @@ class FirestoreSocialBackend(
         FirestoreFields.NAME to snapshot.name,
         FirestoreFields.SIGNATURE to snapshot.signature,
         FirestoreFields.PAPER to paperToMap(snapshot.paper)
-    ).apply { snapshot.finish?.let { put("finish", it.name) } }
+    ).apply {
+        snapshot.finish?.let { put("finish", it.name) }
+        snapshot.gift?.let { put("gift", mapOf("kind" to it.kind.name, "index" to it.index)) }
+    }
 }
 
 @Suppress("UNCHECKED_CAST")

@@ -39,7 +39,45 @@ enum class PaperFinish(val crease: Float, val expression: ClipperMood) {
         fun read(value: String?) = entries.firstOrNull { it.name == value }
     }
 }
-data class PaperSnapshot(val userId: String, val name: String, val signature: String, val paper: Paper, val finish: PaperFinish? = null)
+data class PaperSnapshot(
+    val userId: String, val name: String, val signature: String, val paper: Paper,
+    val finish: PaperFinish? = null, val gift: StickerGift? = null
+)
+
+const val NO_LEGACY_SEAL = "none"
+
+/** One placement in the offered Paper. Null means that this CLIP exchanges no sticker. */
+data class StickerGift(val kind: Kind, val index: Int) {
+    enum class Kind { PHOTO, STICKER }
+    fun belongsTo(paper: Paper) = when (kind) {
+        Kind.PHOTO -> index in paper.photos.indices
+        Kind.STICKER -> index in paper.stickers.indices
+    }
+    companion object {
+        fun read(kind: String?, index: Int?): StickerGift? {
+            val parsedKind = Kind.entries.firstOrNull { it.name == kind } ?: return null
+            return index?.takeIf { it in 0..7 }?.let { StickerGift(parsedKind, it) }
+        }
+    }
+}
+
+/** A present offer opts in to the current protocol, including when no sticker is selected. */
+data class ClipStickerOffer(val gift: StickerGift? = null)
+
+fun PaperSnapshot.collectedPhoto(): StickerImage? =
+    if (signature == NO_LEGACY_SEAL) gift?.takeIf { it.kind == StickerGift.Kind.PHOTO }
+        ?.let { paper.photos.getOrNull(it.index)?.image }
+    else paper.photoSeal(signature)
+
+fun PaperSnapshot.collectedSticker(): String? =
+    if (signature == NO_LEGACY_SEAL) gift?.takeIf { it.kind == StickerGift.Kind.STICKER }
+        ?.let { paper.stickers.getOrNull(it.index)?.id }
+    else signature.takeIf { it in stickerCatalog }
+
+fun Profile.exchangeSnapshot(finish: PaperFinish?, offer: ClipStickerOffer): PaperSnapshot {
+    require(offer.gift?.belongsTo(paper) != false) { "Choose a sticker currently placed on your Paper." }
+    return snapshot(finish).copy(signature = NO_LEGACY_SEAL, gift = offer.gift)
+}
 data class ClipEvent(val id: String, val createdAt: Long, val own: PaperSnapshot, val other: PaperSnapshot)
 data class LocalState(val profile: Profile = Profile(), val selectedApps: Set<String> = emptySet(), val wellbeing: WellbeingState = WellbeingState(), val archive: List<ClipEvent> = emptyList())
 data class AppOption(val id: String, val name: String)

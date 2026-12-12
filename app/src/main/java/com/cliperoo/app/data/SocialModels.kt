@@ -1,5 +1,7 @@
 package com.cliperoo.app.data
 
+import com.cliperoo.app.core.collectedPhoto
+import com.cliperoo.app.core.collectedSticker
 import com.cliperoo.app.core.paperDesigns
 import com.cliperoo.app.core.validPaperColor
 import com.cliperoo.app.core.ClipEvent
@@ -132,7 +134,7 @@ sealed class SocialException(message: String, cause: Throwable? = null) : Except
  */
 fun receivedStickersFromArchive(archive: List<ClipEvent>): Set<String> =
     archive.mapNotNull { event ->
-        event.other.paper.photoSeal(event.other.signature)?.id ?: event.other.signature.takeIf { it in stickerCatalog }
+        event.other.collectedPhoto()?.id ?: event.other.collectedSticker()
     }.toSet()
 
 internal fun Paper.deepCopy(): Paper = copy(
@@ -194,6 +196,7 @@ internal fun PaperSnapshot.normalizedForComparison(): PaperSnapshot = PaperSnaps
     finish = finish,
     name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
     signature = signature,
+    gift = gift,
     paper = paper.copy(
         photos = paper.photos.toList(),
         stickers = paper.stickers.map {

@@ -7,20 +7,21 @@ service cloud.firestore {
     }
 
     function isValidStyle(style) {
-      return style in ['cream', 'sage', 'rose', 'classic', 'notebook', 'grid', 'dotted', 'vintage', 'blueprint'];
+      return style.matches('^(cream|sage|rose|classic|notebook|grid|dotted|vintage|blueprint)$');
     }
 
     function isValidStickerId(id) {
-      return id in ['moon', 'star', 'coffee', 'cat', 'music', 'flower', 'heart', 'book'];
+      return id.matches('^(moon|star|coffee|cat|music|flower|heart|book)$');
     }
 
     function validSticker(s) {
+      let scale = s.get('scale', 1);
       return s.keys().hasOnly(['id', 'x', 'y', 'rotation', 'scale'])
         && isValidStickerId(s.id)
         && s.x >= 0 && s.x <= 1
         && s.y >= 0 && s.y <= 1
         && s.rotation >= -360 && s.rotation <= 360
-        && s.get('scale', 1) >= 0.5 && s.get('scale', 1) <= 2;
+        && scale >= 0.5 && scale <= 2;
     }
 
     function validPhoto(p) {
@@ -40,19 +41,19 @@ service cloud.firestore {
     }
 
     function validSignature(d) {
-      return isValidStickerId(d.signature)
+      return d.signature == 'none' || isValidStickerId(d.signature)
         || (d.signature == 'photo' && d.paper.get('photos', []).size() > 0);
     }
 
     function isValidPaper(paper) {
       let items = paper.stickers;
       let n = items.size();
+      let photos = paper.get('photos', []);
       return paper.keys().hasOnly(['style', 'stickers', 'photos', 'baseColor'])
-        && paper.get('baseColor', '#FFFDF7') is string
         && paper.get('baseColor', '#FFFDF7').matches('^#[0-9A-Fa-f]{6}$')
-        && validPhotos(paper.get('photos', []))
+        && validPhotos(photos)
         && isValidStyle(paper.style)
-        && items is list && n + paper.get('photos', []).size() <= 8
+        && items is list && n + photos.size() <= 8
         && (n <= 0 || validSticker(items[0]))
         && (n <= 1 || validSticker(items[1]))
         && (n <= 2 || validSticker(items[2]))
@@ -63,17 +64,24 @@ service cloud.firestore {
         && (n <= 7 || validSticker(items[7]));
     }
 
+    function validGift(gift, paper) {
+      return gift is map
+        && gift.keys().hasOnly(['kind', 'index'])
+        && gift.index is int && gift.index >= 0
+        && ((gift.kind == 'PHOTO' && gift.index < paper.get('photos', []).size())
+          || (gift.kind == 'STICKER' && gift.index < paper.stickers.size()));
+    }
+
     function isValidSnapshot(snap, expectedUid) {
       return snap is map
-        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper', 'finish'])
+        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper', 'finish', 'gift'])
         && snap.get('finish', 'SMOOTH') in ['SMOOTH', 'FOLDED', 'CREASED', 'RUMPLED']
-        && snap.keys().hasAll(['userId', 'name', 'signature', 'paper'])
         && snap.userId == expectedUid
         && snap.name is string
         && snap.name.size() <= 40
-        && snap.signature is string
         && validSignature(snap)
-        && isValidPaper(snap.paper);
+        && isValidPaper(snap.paper)
+        && (!('gift' in snap) || (snap.signature == 'none' && validGift(snap.gift, snap.paper)));
     }
 
     function isNotExpired(inviteData) {
@@ -86,7 +94,6 @@ service cloud.firestore {
 
     function isValidUserCreate(d, uid) {
       return d.keys().hasOnly(['uid', 'name', 'signature', 'paper', 'createdAt', 'updatedAt'])
-        && d.keys().hasAll(['uid', 'name', 'signature', 'paper', 'createdAt', 'updatedAt'])
         && d.uid == uid
         && d.name is string
         && d.name.size() <= 40
@@ -99,7 +106,6 @@ service cloud.firestore {
 
     function isValidUserUpdate(d, prev, uid) {
       return d.keys().hasOnly(['uid', 'name', 'signature', 'paper', 'createdAt', 'updatedAt'])
-        && d.keys().hasAll(['uid', 'name', 'signature', 'paper', 'createdAt', 'updatedAt'])
         && d.uid == uid
         && d.uid == prev.uid
         && d.createdAt == prev.createdAt
@@ -114,11 +120,6 @@ service cloud.firestore {
     function isValidInviteCreate(invitationId, d) {
       return invitationId.matches('^[A-HJ-KM-NP-Z2-9]{16}$')
         && d.keys().hasOnly([
-          'code', 'creatorUid', 'joinerUid', 'participantUids', 'status',
-          'createdAt', 'ttlSeconds', 'creatorSnapshot', 'joinerSnapshot',
-          'creatorConfirmed', 'joinerConfirmed', 'completedAt'
-        ])
-        && d.keys().hasAll([
           'code', 'creatorUid', 'joinerUid', 'participantUids', 'status',
           'createdAt', 'ttlSeconds', 'creatorSnapshot', 'joinerSnapshot',
           'creatorConfirmed', 'joinerConfirmed', 'completedAt'

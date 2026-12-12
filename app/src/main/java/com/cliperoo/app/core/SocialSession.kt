@@ -136,21 +136,21 @@ class SocialSession internal constructor(
         if (!status.value.loading) status.value = SocialStatus(signedIn = status.value.signedIn)
     }
 
-    suspend fun create() = runAction("Invitation creation failed.") {
+    suspend fun create(offer: ClipStickerOffer? = null) = runAction("Invitation creation failed.") {
         cancellation.value = null
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         val current = local.value
-        val invite = withContext(Dispatchers.IO) { createInvitation(current.profile, PaperFinish.from(current.wellbeing)) }
+        val invite = withContext(Dispatchers.IO) { createInvitation(current.profile, PaperFinish.from(current.wellbeing), offer) }
         check(invite.code.isNotBlank())
         status.value = status.value.copy(code = invite.code, preview = null)
     }
 
-    suspend fun join(code: String) = runAction("Could not join this invitation.") {
+    suspend fun join(code: String, offer: ClipStickerOffer? = null) = runAction("Could not join this invitation.") {
         cancellation.value = null
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         require(code.isNotBlank())
         val current = local.value
-        withContext(Dispatchers.IO) { joinInvitation(code, current.profile, PaperFinish.from(current.wellbeing)) }
+        withContext(Dispatchers.IO) { joinInvitation(code, current.profile, PaperFinish.from(current.wellbeing), offer) }
         status.value = status.value.copy(code = code, preview = null)
     }
 

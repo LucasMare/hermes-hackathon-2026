@@ -131,7 +131,7 @@ private fun estimatedBytes(value: Any?): Int = when (value) {
     val gateway = controller.wellbeing as? com.cliperoo.app.wellbeing.AndroidWellbeingGateway
     var pending by remember { mutableStateOf<String?>(null) }
     val operations = mapOf(
-        "Reset Paper" to "Firestore write. Restores sheet, placements and seal. Keeps UID, name, sticker collection and Archive.",
+        "Reset Paper" to "Firestore write. Restores the sheet and placements. Keeps UID, name, sticker collection and Archive.",
         "Reset profile" to "Firestore write. Restores editable profile defaults. Keeps UID, sticker collection and Archive.",
         "Reset wellbeing" to "Local irreversible reset of Cliperoo’s usage checkpoint. Android system usage history remains.",
         "Reset notification state" to "Local reset of notification settings, cooldown and responses.",

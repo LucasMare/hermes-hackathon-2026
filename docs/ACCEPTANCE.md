@@ -5,7 +5,7 @@ For the three-destination application, use the [current device acceptance checkl
 ## Gate A — every merge (required)
 - `./gradlew assembleDebug testDebugUnitTest` succeeds (report exact results).
 - Install APK; app launches without Firebase configuration; no crash navigating Home / Paper / CLIP / Archive / Apps.
-- Edit name, texture, stickers and signature. Select apps without a time-limit screen. Simulate unwanted usage and recover. Create demo CLIP. Both snapshot papers visible. Edit live paper: old archive unchanged. Restart: profile, selection and archive persist. Demo indicators visible.
+- Edit name, Paper design, custom color and sticker placements. Select apps without a time-limit screen. Simulate unwanted usage and recover. Create demo CLIP. Both snapshot papers visible. Edit live paper: old archive unchanged. Restart: profile, selection and archive persist. Demo indicators visible.
 - No unintended shared contract edits or secrets. No simulated data labeled live. No new unrelated features.
 
 ## Gate B — real monitoring

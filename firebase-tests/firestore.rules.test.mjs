@@ -124,7 +124,8 @@ test('user profiles are strictly private and reject wellbeing fields', async () 
   }));
 });
 
-test('full two-party CLIP succeeds atomically and keeps archive private and immutable', async () => {
+for (const modern of [false, true]) test(
+  `full ${modern ? 'V3.2' : 'legacy'} CLIP succeeds atomically and keeps archive private and immutable`, async () => {
   const code = 'ABCDEFGHJKMNPQ23';
   const aliceDb = testEnv.authenticatedContext('alice').firestore();
   const bobDb = testEnv.authenticatedContext('bob').firestore();
@@ -137,6 +138,17 @@ test('full two-party CLIP succeeds atomically and keeps archive private and immu
   bobSnap.paper.stickers = Array.from({ length: 8 }, () => ({ ...bobSnap.paper.stickers[0] }));
 
   aliceSnap.paper.stickers = Array.from({ length: 8 }, () => ({ ...aliceSnap.paper.stickers[0] }));
+  if (modern) {
+    aliceSnap.signature = 'none';
+    aliceSnap.paper.style = 'blueprint';
+    aliceSnap.paper.baseColor = '#35566E';
+    aliceSnap.paper.stickers[0].scale = 1.4;
+    aliceSnap.gift = { kind: 'STICKER', index: 0 };
+    bobSnap.signature = 'none';
+    bobSnap.paper.stickers.pop();
+    bobSnap.paper.photos = [{ image: Bytes.fromUint8Array(new Uint8Array(64)), x: .5, y: .5, scale: 1, rotation: 0 }];
+    bobSnap.gift = { kind: 'PHOTO', index: 0 };
+  }
   // 1. Alice creates invite
   await assertSucceeds(setDoc(doc(aliceDb, `clipInvitations/${code}`), openInviteDoc(code, 'alice', aliceSnap)));
 
@@ -152,6 +164,11 @@ test('full two-party CLIP succeeds atomically and keeps archive private and immu
     });
   }));
   assert.deepEqual((await getDoc(guestRef)).data().creatorSnapshot, aliceSnap);
+  if (modern) {
+    await assertFails(updateDoc(doc(aliceDb, `clipInvitations/${code}`), {
+      'creatorSnapshot.gift.index': 1
+    }));
+  }
 
   // Stranger Charlie cannot read joined invite or list invitations
   await assertFails(getDoc(doc(charlieDb, `clipInvitations/${code}`)));
@@ -179,7 +196,7 @@ test('full two-party CLIP succeeds atomically and keeps archive private and immu
       participantUids: ['alice', 'bob'],
       creatorSnapshot: aliceSnap,
       joinerSnapshot: bobSnap,
-      signatureIds: ['moon', 'cat'],
+      signatureIds: [aliceSnap.signature, bobSnap.signature],
       createdAt: serverTimestamp()
     });
   }));
@@ -418,4 +435,21 @@ test('visual finish is bounded, immutable, and independent of transport', async 
     participantUids: arrayUnion('bob'), status: 'JOINED'};
   await assertSucceeds(updateDoc(guest, join));
   await assertFails(updateDoc(guest, join));
+});
+
+test('V3.2 rejects invalid designs, gift references and private fields', async () => {
+  const db = testEnv.authenticatedContext('alice').firestore();
+  const code = 'ABCDEFGHJKMNPQ23';
+  const valid = snapshot('alice', 'Alice', 'moon', 'dotted');
+  valid.signature = 'none';
+  valid.paper.baseColor = '#C0D4B2';
+  const write = snap => setDoc(doc(db, `clipInvitations/${code}`), openInviteDoc(code, 'alice', snap));
+  await assertFails(write({ ...valid, paper: { ...valid.paper, baseColor: '#11223344' } }));
+  await assertFails(write({ ...valid, paper: { ...valid.paper, style: 'glitter' } }));
+  await assertFails(write({ ...valid, paper: { ...valid.paper, rawUsage: [] } }));
+  await assertFails(write({ ...valid, gift: { kind: 'PHOTO', index: 0 } }));
+  await assertFails(write({ ...valid, gift: { kind: 'STICKER', index: 1 } }));
+  await assertFails(write({ ...valid, gift: { kind: 'STICKER', index: 0, image: 'unbounded' } }));
+  await assertFails(write({ ...valid, signature: 'moon', gift: { kind: 'STICKER', index: 0 } }));
+  await assertSucceeds(write(valid));
 });

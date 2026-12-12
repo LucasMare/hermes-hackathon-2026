@@ -54,7 +54,10 @@ internal object LocalStateJson {
     private fun profileJson(p: Profile) = JSONObject().put("id",p.id).put("name",p.name).put("signature",p.signature).put("paper",paperJson(p.paper))
     private fun profile(o: JSONObject) = Profile(o.getString("id"),o.getString("name"),o.getString("signature"),paper(o.getJSONObject("paper")))
     private fun snapJson(s: PaperSnapshot) = JSONObject().put("id",s.userId).put("name",s.name).put("signature",s.signature).put("paper",paperJson(s.paper)).put("finish", s.finish?.name)
-    private fun snap(o: JSONObject) = PaperSnapshot(o.getString("id"),o.getString("name"),o.getString("signature"),paper(o.getJSONObject("paper")), PaperFinish.read(o.optString("finish")))
+        .put("gift", s.gift?.let { JSONObject().put("kind", it.kind.name).put("index", it.index) })
+    private fun snap(o: JSONObject) = PaperSnapshot(o.getString("id"),o.getString("name"),o.getString("signature"),paper(o.getJSONObject("paper")), PaperFinish.read(o.optString("finish")), o.optJSONObject("gift")?.let {
+            StickerGift.read(it.optString("kind"), it.optInt("index", -1))
+        })
     private fun eventJson(e: ClipEvent) = JSONObject().put("id",e.id).put("time",e.createdAt).put("own",snapJson(e.own)).put("other",snapJson(e.other))
     private fun event(o: JSONObject) = ClipEvent(o.getString("id"),o.getLong("time"),snap(o.getJSONObject("own")),snap(o.getJSONObject("other")))
 }

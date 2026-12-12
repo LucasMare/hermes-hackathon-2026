@@ -31,6 +31,8 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                onOpenArchive: () -> Unit,
                modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
+    var selectedGift by remember(state.profile.id, state.profile.paper) { mutableStateOf<StickerGift?>(null) }
+    val offer = ClipStickerOffer(selectedGift)
     LaunchedEffect(socialStatus.preview?.other != null, socialStatus.completed, socialStatus.syncing) {
         val stage = when {
             socialStatus.completed -> "exchange completed"
@@ -45,7 +47,7 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
         if (controller.social.mode == Mode.DEMO) {
             var frozen by remember { mutableStateOf<PaperSnapshot?>(null) }
             var saved by rememberSaveable { mutableStateOf(false) }
-            val friend = remember { DemoSocial.friend.snapshot(PaperFinish.FOLDED) }
+            val friend = remember { DemoSocial.friend.exchangeSnapshot(PaperFinish.FOLDED, ClipStickerOffer()) }
             when {
                 saved -> Filed(friend, onOpenArchive)
                 frozen != null -> PeerConsent(frozen!!, friend, false, false, true, {
@@ -55,7 +57,8 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                 else -> {
                     Text("Local demo with a simulated friend.", style = MaterialTheme.typography.labelLarge)
                     SharingNote()
-                    Button(onClick = { frozen = state.profile.snapshot(PaperFinish.from(state.wellbeing)) }) {
+                    GiftPicker(state.profile.paper, selectedGift, true) { selectedGift = it }
+                    Button(onClick = { frozen = state.profile.exchangeSnapshot(PaperFinish.from(state.wellbeing), offer) }) {
                         Text("Preview demo CLIP")
                     }
                 }
@@ -81,14 +84,15 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
             if (socialStatus.syncing) Text("Reconnecting to your invitation…")
             if (socialStatus.code == null) {
                 SharingNote()
+                GiftPicker(state.profile.paper, selectedGift, enabled) { selectedGift = it }
                 InviteRoles(enabled, { scope.launch {
                     ProximityDiagnostics.record("Firebase create requested")
-                    controller.session.create()
+                    controller.session.create(offer)
                     val result = controller.session.state.value
                     ProximityDiagnostics.firebase("create", result.code != null, result.error)
                 } }, { code -> scope.launch {
                     ProximityDiagnostics.record("Firebase join requested")
-                    controller.session.join(code)
+                    controller.session.join(code, offer)
                     val result = controller.session.state.value
                     ProximityDiagnostics.firebase("join", result.code != null, result.error)
                 } })
@@ -111,8 +115,51 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
 
 @Composable
 private fun SharingNote() {
-    Text("Your partner can preview your current Paper, including its folds, stickers and seal. You both decide whether to save the exchange.",
+    Text("Your partner can preview your current Paper, including its folds and stickers. You both decide whether to save the exchange.",
         style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun GiftPicker(paper: Paper, selected: StickerGift?, enabled: Boolean, choose: (StickerGift?) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    if (paper.stickers.isEmpty() && paper.photos.isEmpty()) return
+    Box {
+        OutlinedButton(onClick = { expanded = true }, enabled = enabled) {
+            val label = when (selected?.kind) {
+                StickerGift.Kind.PHOTO -> "Photo sticker ${selected.index + 1}"
+                StickerGift.Kind.STICKER -> paper.stickers.getOrNull(selected.index)?.let {
+                    com.cliperoo.app.ui.theme.stickerLabel(it.id)
+                } ?: "None"
+                null -> "None"
+            }
+            Text("Sticker to share · $label")
+        }
+        DropdownMenu(expanded, { expanded = false }) {
+            DropdownMenuItem(text = { Text("Share no sticker") }, onClick = { choose(null); expanded = false })
+            paper.stickers.forEachIndexed { index, sticker ->
+                DropdownMenuItem(text = { Text(com.cliperoo.app.ui.theme.stickerLabel(sticker.id)) },
+                    leadingIcon = { Text(stickerCatalog[sticker.id].orEmpty()) },
+                    onClick = { choose(StickerGift(StickerGift.Kind.STICKER, index)); expanded = false })
+            }
+            paper.photos.forEachIndexed { index, photo ->
+                DropdownMenuItem(text = { Text("Photo sticker ${index + 1}") },
+                    leadingIcon = { PhotoBadge(photo.image, Modifier.size(36.dp)) },
+                    onClick = { choose(StickerGift(StickerGift.Kind.PHOTO, index)); expanded = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipGiftNote(snapshot: PaperSnapshot, label: String) {
+    val photo = snapshot.collectedPhoto()
+    val sticker = snapshot.collectedSticker()
+    if (photo == null && sticker == null) return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        if (photo != null) PhotoBadge(photo, Modifier.size(30.dp))
+        if (sticker != null) Text(stickerCatalog[sticker].orEmpty())
+    }
 }
 
 @Composable
@@ -157,8 +204,10 @@ internal fun PeerConsent(own: PaperSnapshot, peer: PaperSnapshot, ownConfirmed: 
             FrozenPaper(peer)
         }
     }
-    Text("Both of these frozen Papers and their seals will be saved in your private Archives.",
+    Text("Both frozen Papers will be saved in your private Archives. Only offered stickers join your sticker collections.",
         style = MaterialTheme.typography.bodyMedium)
+    ClipGiftNote(peer, "Your friend is offering")
+    ClipGiftNote(own, "You are offering")
     TextButton(onClick = { inspectOwn = true }) { Text("Inspect my frozen Paper") }
     if (peerConfirmed) Text("Your friend has confirmed.")
     if (ownConfirmed) Text("Your consent is saved. Waiting for your friend…")

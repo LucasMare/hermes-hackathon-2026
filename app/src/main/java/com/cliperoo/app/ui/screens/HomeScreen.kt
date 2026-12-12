@@ -40,7 +40,7 @@ fun HomeScreen(state: LocalState, onOpenPaper: () -> Unit, modifier: Modifier = 
             TextButton(onClick = onOpenPaper) { Text("Edit Paper") }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            MountedPaper(state.profile.paper, state.profile.signature, state.profile.name,
+            MountedPaper(state.profile.paper, state.profile.name,
                 PaperFinish.from(state.wellbeing), maxHeight = (maxWidth * 1.2f).coerceIn(260.dp, 490.dp),
                 available = state.wellbeing.available, modifier = Modifier.clickable(onClickLabel = "Edit Paper", onClick = onOpenPaper))
         }

@@ -3,7 +3,9 @@ package com.cliperoo.app.data
 import android.content.Context
 import android.graphics.*
 import android.net.Uri
+import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.StickerImage
+import com.cliperoo.app.core.stickerCatalog
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlin.math.*
@@ -113,9 +115,30 @@ fun compressCut(source: Bitmap, crop: Crop): StickerImage {
 class StickerLibrary(context: Context, uid: String) {
     private val prefs = context.getSharedPreferences("cliperoo_studio", Context.MODE_PRIVATE)
     private val key = "images:$uid"
-    fun load() = prefs.getStringSet(key, emptySet()).orEmpty().mapNotNull {
+    private val paperImagesKey = "paper-images:$uid"
+    private val paperStickersKey = "paper-stickers:$uid"
+
+    fun retainSavedPlacements(paper: Paper) {
+        val knownPhotos = prefs.getStringSet(paperImagesKey, emptySet()).orEmpty()
+        val knownStickers = prefs.getStringSet(paperStickersKey, emptySet()).orEmpty()
+        val photos = knownPhotos + paper.photos.map { it.image.encoded }
+        val stickers = knownStickers + paper.stickers.map { it.id }.filter { it in stickerCatalog }
+        if (photos != knownPhotos || stickers != knownStickers) {
+            prefs.edit().putStringSet(paperImagesKey, photos).putStringSet(paperStickersKey, stickers).apply()
+        }
+    }
+
+    fun retainedStickerIds() = prefs.getStringSet(paperStickersKey, emptySet()).orEmpty().toSet()
+    fun retainedImages() = readImages(paperImagesKey)
+    private fun readImages(prefsKey: String) = prefs.getStringSet(prefsKey, emptySet()).orEmpty().mapNotNull {
         runCatching { StickerImage.restore(it) }.getOrNull()
     }.sortedBy { it.id }
+
+    fun deleteRetainedImage(image: StickerImage) {
+        val items = prefs.getStringSet(paperImagesKey, emptySet()).orEmpty()
+        prefs.edit().putStringSet(paperImagesKey, items - image.encoded).apply()
+    }
+    fun load() = readImages(key)
 
     fun save(images: List<StickerImage>) {
         require(images.size <= 24)

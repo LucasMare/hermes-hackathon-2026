@@ -58,8 +58,8 @@ import com.cliperoo.app.ui.theme.stickerLabel
 
 /** Lay out at one physical sheet ratio so consent and Archive thumbnails have identical placements. */
 @Composable
-internal fun MountedPaper(paper: Paper, signature: String, owner: String, finish: PaperFinish,
-                          maxHeight: Dp, modifier: Modifier = Modifier, showClipper: Boolean = true, available: Boolean = true) {
+internal fun MountedPaper(paper: Paper, owner: String, finish: PaperFinish,
+                          maxHeight: Dp, modifier: Modifier = Modifier, showClipper: Boolean = true, available: Boolean = true, legacySeal: String? = null) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val templateWidth = 320.dp
         val templateHeight = if (showClipper) 382.dp else 360.dp
@@ -67,7 +67,7 @@ internal fun MountedPaper(paper: Paper, signature: String, owner: String, finish
         Box(Modifier.size(templateWidth * scale, templateHeight * scale), contentAlignment = Alignment.Center) {
             Box(Modifier.wrapContentSize(Alignment.Center, unbounded = true)
                 .requiredSize(templateWidth, templateHeight).graphicsLayer { scaleX = scale; scaleY = scale }) {
-                PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = signature, ownerName = owner, finish = finish,
+                PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal, ownerName = owner, finish = finish,
                     showClipper = showClipper, height = 360.dp)
             }
         }
@@ -98,7 +98,13 @@ fun PaperSheet(
     val strainFraction = (animatedStrain / 100f).coerceIn(0f, 1f)
 
     val baseBgTarget = paper.backgroundColor()
-    val edgeTarget = lerp(baseBgTarget, Color(0xFF525C54), .32f)
+    val customEdge = lerp(baseBgTarget, Color(0xFF525C54), .32f)
+    val edgeTarget = if (paper.baseColor != null) customEdge else when (paper.style) {
+        "cream", "classic" -> CliperooColors.PaperCreamEdge
+        "sage" -> CliperooColors.PaperSageEdge
+        "rose" -> CliperooColors.PaperRoseEdge
+        else -> customEdge
+    }
     val animatedBaseBg by animateColorAsState(baseBgTarget, tween(450), label = "paperBg")
     val animatedEdge by animateColorAsState(edgeTarget, tween(450), label = "paperEdge")
 

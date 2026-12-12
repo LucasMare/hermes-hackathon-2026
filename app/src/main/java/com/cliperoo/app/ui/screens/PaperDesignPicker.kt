@@ -5,6 +5,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,6 +21,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.Paper
+import com.cliperoo.app.core.PaperFinish
+import com.cliperoo.app.ui.components.MountedPaper
 import com.cliperoo.app.core.paperDesigns
 import com.cliperoo.app.ui.components.backgroundColor
 import com.cliperoo.app.ui.components.drawPaperPattern
@@ -27,7 +31,9 @@ import com.cliperoo.app.ui.theme.paperStyleLabel
 import kotlin.math.atan2
 
 @Composable
-internal fun PaperDesignPicker(paper: Paper, enabled: Boolean, onStyle: (String) -> Unit, onColor: (String?) -> Unit) {
+internal fun PaperDesignPicker(
+    paper: Paper, finish: PaperFinish, enabled: Boolean, onStyle: (String) -> Unit, onColor: (String?) -> Unit
+) {
     var colorOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         paperDesigns.chunked(3).forEach { designs ->
@@ -54,7 +60,7 @@ internal fun PaperDesignPicker(paper: Paper, enabled: Boolean, onStyle: (String)
             }
         }
     }
-    if (colorOpen) PaperColorDialog(paper, { colorOpen = false }) {
+    if (colorOpen) PaperColorDialog(paper, finish, { colorOpen = false }) {
         onColor(it)
         colorOpen = false
     }
@@ -70,7 +76,7 @@ private fun PatternSample(paper: Paper, modifier: Modifier) {
 }
 
 @Composable
-private fun PaperColorDialog(paper: Paper, dismiss: () -> Unit, apply: (String) -> Unit) {
+private fun PaperColorDialog(paper: Paper, finish: PaperFinish, dismiss: () -> Unit, apply: (String) -> Unit) {
     val initial = remember(paper) {
         FloatArray(3).also { android.graphics.Color.colorToHSV(
             paper.backgroundColor().toArgb(), it
@@ -86,8 +92,8 @@ private fun PaperColorDialog(paper: Paper, dismiss: () -> Unit, apply: (String) 
         onDismissRequest = dismiss,
         title = { Text("Paper color") },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PatternSample(paper.copy(baseColor = hex), Modifier.fillMaxWidth().height(37.dp))
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                MountedPaper(paper.copy(baseColor = hex), "", finish, maxHeight = 100.dp)
                 Canvas(Modifier.padding(vertical = 8.dp).size(124.dp)
                     .semantics { contentDescription = "Color wheel. Hue and saturation sliders are below." }
                     .pointerInput(Unit) {
@@ -112,7 +118,8 @@ private fun PaperColorDialog(paper: Paper, dismiss: () -> Unit, apply: (String) 
                     val radius = size.minDimension / 2f
                     val colors = (0..6).map { Color.hsv((it % 6) * 60f, 1f, brightness) }
                     drawCircle(Brush.sweepGradient(colors), radius)
-                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = brightness), Color.Transparent)), radius)
+                    val neutral = Color(brightness, brightness, brightness)
+                    drawCircle(Brush.radialGradient(listOf(neutral, neutral.copy(alpha = 0f))), radius)
                     val angle = Math.toRadians(hue.toDouble())
                     val marker = center + Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat()) *
                         (saturation * (radius - 5.dp.toPx()))

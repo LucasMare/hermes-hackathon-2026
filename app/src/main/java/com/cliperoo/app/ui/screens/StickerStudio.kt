@@ -28,8 +28,8 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun StickerStudio(
-    state: LocalState, savedPaper: Paper, controller: AppController, enabled: Boolean,
-    selected: String?, select: (String?) -> Unit
+    state: LocalState, savedPaper: Paper, retained: List<StickerImage>, controller: AppController, enabled: Boolean,
+    selected: String?, select: (String?) -> Unit, forgetRetained: (StickerImage) -> Unit
 ) {
     val context = LocalContext.current
     val profile = state.profile
@@ -55,9 +55,9 @@ internal fun StickerStudio(
         if (uri != null) task { source = withContext(Dispatchers.IO) { loadPickedImage(context, uri) } }
     }
     val received = remember(state.archive) {
-        state.archive.mapNotNull { it.other.paper.photoSeal(it.other.signature) }.distinct()
+        state.archive.mapNotNull { it.other.collectedPhoto() }.distinct()
     }
-    val collection = (saved.orEmpty() + paper.photos.map { it.image } + received).distinct()
+    val collection = (saved.orEmpty() + retained + savedPaper.photos.map { it.image } + paper.photos.map { it.image } + received).distinct()
     val current = collection.firstOrNull { it.id == selected }
     val usable = enabled && !busy && saved != null
     fun place(photo: PhotoSticker) {
@@ -102,12 +102,16 @@ internal fun StickerStudio(
                     Text("Remove from Paper")
                 }
             }
-            if (current in saved.orEmpty() && placed == null && savedPaper.photos.none { it.image == current }) {
+            if ((current in saved.orEmpty() || current in retained) && placed == null && savedPaper.photos.none { it.image == current }) {
                 TextButton(enabled = usable, onClick = {
                     task {
                         val next = saved.orEmpty() - current
-                        withContext(Dispatchers.IO) { library.save(next) }
+                        withContext(Dispatchers.IO) {
+                            library.save(next)
+                            library.deleteRetainedImage(current)
+                        }
                         saved = next
+                        forgetRetained(current)
                         select(null)
                     }
                 }) { Text("Delete from local collection") }
