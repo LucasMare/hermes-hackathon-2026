@@ -49,6 +49,7 @@ class SmokeTest {
         click("Settings")
         screenshot("settings")
         click("Developer tools")
+        click("Wellbeing")
         click("Notifications")
         ui.onNodeWithText("Developer • Test notification").assertExists()
         click("Back to Settings")

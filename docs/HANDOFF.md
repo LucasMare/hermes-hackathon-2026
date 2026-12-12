@@ -111,3 +111,11 @@ Development continues on `feat/cliperoo-v3`, based on the published product-poli
 - Nearby exchange prefers NFC. Bluetooth fallback uses a scoped foreground scan, GATT service and short-lived invitation token. The production client no longer displays or accepts the bearer token through QR or manual entry. Consent, atomic completion and the Archive still use the existing Firestore protocol.
 - The transport establishes receipt of a token on the local radio path. The current backend continues to authenticate based on possession plus participant consent. Neither older compatible clients distributing their tokens nor custom token relay is prevented by this client change.
 - Android 12+ requests Nearby Devices permissions on demand. Older Android requires Location permission for BLE scans. Cliperoo does not collect location data. Physical NFC and BLE testing remains pending. BLE capability and a real debug transport are available in Proximity Diagnostics.
+
+## V3 checkpoint 4
+
+- Account Manager uses normal Firebase Auth operations. It links email/password to the existing anonymous UID. Account changes cancel an active invitation, detach the prior session, wait for pending writes and verify the loaded UID before publishing the new profile. Sign-out opts out of automatic anonymous recreation. Existing persistent accounts need their own credentials to return.
+- The Firestore Inspector reads authorized server and cached profile documents, sanitizes binary fields, and saves validated name and Paper style changes. The active invitation and participant Archive panels use the normal repositories. Reset operations are granular. Account deletion is outside this console.
+- An optional emulator build points Auth and Firestore at local endpoints under a separate app/package and uses a demo Firebase project. Production authentication and Firestore configuration were not changed.
+- Changed files are the debug account, Inspector and reset panels, session orchestration, Firebase provider/diagnostics and debug build configuration, account-switching unit regression, and backend emulator test.
+- See [V3 testing](V3_TESTING.md) for exact launch, Firebase provider configuration and two-phone acceptance instructions.

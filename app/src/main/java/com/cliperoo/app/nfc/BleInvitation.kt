@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun blePermissions(host: Boolean): Array<String> = if (Build.VERSION.SDK_INT >= 31) {
     arrayOf(Manifest.permission.BLUETOOTH_CONNECT,
         if (host) Manifest.permission.BLUETOOTH_ADVERTISE else Manifest.permission.BLUETOOTH_SCAN)
-} else if (host) emptyArray() else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+} else if (host) emptyArray() else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
 internal fun Context.hasBlePermissions(host: Boolean) =
     blePermissions(host).all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }

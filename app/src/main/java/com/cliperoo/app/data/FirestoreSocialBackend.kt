@@ -65,7 +65,8 @@ class FirestoreSocialBackend(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val networkTimeoutMs: Long = SocialConstants.DEFAULT_NETWORK_TIMEOUT_MS,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val allowAnonymousBootstrap: () -> Boolean = { true }
 ) : SocialBackend {
 
     override suspend fun currentUid(): String? = auth.currentUser?.uid
@@ -75,6 +76,7 @@ class FirestoreSocialBackend(
         if (existing != null) {
             return existing.uid
         }
+        if (!allowAnonymousBootstrap()) throw SocialException.NotAuthenticated("Signed out. Use the Account Manager.")
         return runFirebaseCall("Anonymous sign-in failed") {
             val result = auth.signInAnonymously().await()
             result.user?.uid ?: throw SocialException.NotAuthenticated("Anonymous sign-in returned no user.")

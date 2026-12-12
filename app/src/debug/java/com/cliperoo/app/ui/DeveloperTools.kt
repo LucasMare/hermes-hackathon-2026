@@ -39,7 +39,9 @@ import kotlinx.coroutines.withContext
             "Wellbeing" -> WellbeingEditor(controller)
             "Notifications" -> NotificationTools(controller)
             "Proximity Diagnostics" -> ProximityTools(controller)
-            else -> Text("This section is pending.")
+            "Account Manager" -> AccountTools(controller)
+            "Firebase Inspector" -> FirestoreInspector(controller)
+            "Application Reset" -> ResetTools(controller)
         }
     }
 }

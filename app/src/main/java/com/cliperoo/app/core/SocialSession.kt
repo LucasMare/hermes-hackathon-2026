@@ -45,8 +45,8 @@ class SocialSession internal constructor(
             status.value = status.value.copy(error = "Live social requires Firebase configuration. No demo exchange was made.")
         } catch (_: SocialException.NetworkUnavailable) {
             status.value = status.value.copy(error = "Network unavailable. Reconnect and try again.")
-        } catch (_: Exception) {
-            status.value = status.value.copy(error = failure)
+        } catch (error: Exception) {
+            status.value = status.value.copy(error = firebaseDiagnostic(error) ?: failure)
         } finally {
             status.value = status.value.copy(loading = false)
         }
@@ -66,6 +66,61 @@ class SocialSession internal constructor(
     suspend fun saveProfile() = runAction("Profile save failed.") {
         val profile = local.value.profile
         withContext(Dispatchers.IO) { saveProfile(profile) }
+    }
+
+    /** Serialize credential changes with social writes and detach the old observer before switching. */
+    internal suspend fun replaceIdentity(name: String, currentUid: () -> String?, change: suspend () -> String?) =
+        runAction("Account change failed.", needsAuth = false) {
+            check(com.cliperoo.app.BuildConfig.DEBUG)
+            val previous = local.value
+            val previousUid = currentUid()
+            val old = status.value
+            val active = old.code?.takeUnless { old.completed }
+            if (active != null) {
+                val live = this as ObservableConsentGateway
+                withContext(Dispatchers.IO) { live.cancelInvitation(active, previous.profile) }
+            }
+            status.value = SocialStatus(loading = true)
+            publish(local.value.copy(profile = Profile(), archive = emptyList()))
+            try {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    val uid = change()
+                    check(uid == currentUid())
+                    if (uid != null) {
+                        val fresh = withContext(Dispatchers.IO) { signIn(Profile(name = name)) }
+                        check(fresh.id == uid)
+                        publish(local.value.copy(profile = fresh))
+                        status.value = status.value.copy(signedIn = true)
+                        publishArchive(fresh, withContext(Dispatchers.IO) { loadArchive(fresh) })
+                    }
+                }
+            } catch (error: Exception) {
+                if (previousUid != null && previousUid == currentUid() && previous.profile.id == previousUid) {
+                    publish(local.value.copy(profile = previous.profile, archive = previous.archive))
+                    status.value = status.value.copy(signedIn = true)
+                }
+                throw error
+            }
+        }
+
+    internal suspend fun writeInspectorProfile(profile: Profile) = runAction("Profile save failed.") {
+        check(com.cliperoo.app.BuildConfig.DEBUG)
+        check(profile.id == local.value.profile.id)
+        withContext(Dispatchers.IO) { saveProfile(profile) }
+        publish(local.value.copy(profile = profile))
+    }
+
+    internal suspend fun reloadInspectorProfile() = runAction("Profile refresh failed.") {
+        check(com.cliperoo.app.BuildConfig.DEBUG)
+        val current = local.value.profile
+        val remote = withContext(Dispatchers.IO) { signIn(current) }
+        check(remote.id == current.id)
+        publish(local.value.copy(profile = remote))
+    }
+
+    internal fun clearStaleInvitation() {
+        check(com.cliperoo.app.BuildConfig.DEBUG)
+        if (!status.value.loading) status.value = SocialStatus(signedIn = status.value.signedIn)
     }
 
     suspend fun create() = runAction("Invitation creation failed.") {
@@ -161,6 +216,7 @@ class SocialSession internal constructor(
     }
 
     private suspend fun applyUpdate(code: String, uid: String, update: InvitationState): Boolean {
+        if (state.value.code != code || local.value.profile.id != uid) return true
         val own = checkNotNull(update.ownSnapshot(uid))
         val other = update.otherSnapshot(uid)
         check(other?.userId != uid)

@@ -94,6 +94,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     }
     var hasUnsavedLiveChanges by rememberSaveable { mutableStateOf(false) }
     var lastLiveSaveConfirmed by remember { mutableStateOf(false) }
+    LaunchedEffect(state.profile.id) { hasUnsavedLiveChanges = false; lastLiveSaveConfirmed = false }
     var pendingLeaveTab by remember { mutableStateOf<CliperooTab?>(null) }
 
     // In live social mode, sign in once per activity session and fetch initial cloud archive

@@ -38,6 +38,10 @@ class InMemorySocialBackend(
         signedInUid = null
     }
 
+    fun switchToForTest(uid: String) {
+        signedInUid = uid
+    }
+
     override suspend fun currentUid(): String? = signedInUid
 
     override suspend fun ensureSignedIn(): String {

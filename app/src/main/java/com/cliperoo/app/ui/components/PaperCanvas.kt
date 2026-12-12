@@ -191,7 +191,6 @@ fun PaperSheet(
                         val normX = sticker.x.coerceIn(0.03f, 0.78f)
                         val normY = sticker.y.coerceIn(0.05f, 0.85f)
                         val isSelected = selectedStickerId == sticker.id
-                        val stickerAlpha = 1f - (strainFraction * 0.14f)
                         DieCutStickerBadge(
                             emoji = emoji,
                             label = stickerLabel(sticker.id),
@@ -199,7 +198,7 @@ fun PaperSheet(
                             badgeSize = stickerSize,
                             emojiSizeSp = stickerEmojiSize.value,
                             selected = isSelected,
-                            alpha = stickerAlpha,
+                            alpha = 1f,
                             onClick = onStickerTap?.let { handler -> { handler(sticker) } },
                             modifier = Modifier.offset(
                                 x = usableW * normX,

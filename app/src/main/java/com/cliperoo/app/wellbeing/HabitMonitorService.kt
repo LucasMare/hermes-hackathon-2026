@@ -29,10 +29,16 @@ class HabitMonitorService : Service() {
             NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 1, Intent(this, HabitMonitorService::class.java).setAction(STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        startForeground(3010, NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_clipper)
-            .setContentTitle("Clipper is observing selected apps")
-            .setOngoing(true).addAction(0, "Stop monitoring", stop).build())
+        try {
+            startForeground(3010, NotificationCompat.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_clipper)
+                .setContentTitle("Clipper is observing selected apps")
+                .setOngoing(true).addAction(0, "Stop monitoring", stop).build())
+        } catch (_: RuntimeException) {
+            lastError = "Android rejected foreground monitoring"
+            stopSelf()
+            return START_NOT_STICKY
+        }
         running = true
         job.launch {
             val store = LocalJsonStore(applicationContext)
@@ -48,7 +54,8 @@ class HabitMonitorService : Service() {
                     stopSelf()
                     break
                 }
-                if (power.isInteractive && !ClipperWorker.visible) {
+                if (power.isInteractive && !ClipperWorker.visible &&
+                    (!BuildConfig.DEBUG || gateway.checkpoint().manualTestStrain == null)) {
                     val apps = store.load().selectedApps
                     val events = source.queryEvents((now - 20_000).coerceAtLeast(0L), now)
                     val opening = events.events.filter {

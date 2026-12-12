@@ -39,6 +39,20 @@ class GraphicsSmokeTest {
         assertNotNull(posted.contentIntent)
     }
 
+    @Test fun nativeNotificationResponseRecordsTestChoiceWithoutOpeningTheApp() {
+        val sender = AndroidClipperNotifier(app)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(sender.testQuestion(ClipperMood.RESTLESS))
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val posted = manager.activeNotifications.single().notification
+        assertEquals(2, posted.actions.size)
+        posted.actions[1].actionIntent.send()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertEquals("Not now (test)", com.cliperoo.app.wellbeing.NotificationResponses.last(app))
+        assertFalse(com.cliperoo.app.wellbeing.NotificationResponses.snoozed(app))
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
     @Test fun cropCompressionLibraryAndPeerRendering() {
         val source = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
         val random = java.util.Random(1)
