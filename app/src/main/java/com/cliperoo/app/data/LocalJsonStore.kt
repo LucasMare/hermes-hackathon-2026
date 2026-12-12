@@ -27,8 +27,29 @@ internal object LocalStateJson {
         return o.toString()
     }
     private fun <T> list(a: JSONArray, f: (Any) -> T): List<T> = (0 until a.length()).map { f(a.get(it)) }
-    private fun paperJson(p: Paper) = JSONObject().put("style",p.style).put("stickers",JSONArray(p.stickers.map { JSONObject().put("id",it.id).put("x",it.x.toDouble()).put("y",it.y.toDouble()).put("rotation",it.rotation.toDouble()) }))
-    private fun paper(o: JSONObject) = Paper(o.getString("style"),list(o.getJSONArray("stickers")) { val s=it as JSONObject; Sticker(s.getString("id"),s.getDouble("x").toFloat(),s.getDouble("y").toFloat(),s.optDouble("rotation",0.0).toFloat()) })
+    private fun paperJson(p: Paper) = JSONObject().put("style", p.style)
+        .put("stickers", JSONArray(p.stickers.map {
+            JSONObject().put("id", it.id).put("x", it.x.toDouble()).put("y", it.y.toDouble())
+                .put("rotation", it.rotation.toDouble())
+        }))
+        .put("photos", JSONArray(p.photos.map {
+            JSONObject().put("image", it.image.encoded).put("x", it.x.toDouble()).put("y", it.y.toDouble())
+                .put("scale", it.scale.toDouble()).put("rotation", it.rotation.toDouble())
+        }))
+
+    private fun paper(o: JSONObject) = Paper(
+        o.getString("style"),
+        list(o.getJSONArray("stickers")) {
+            val s = it as JSONObject
+            Sticker(s.getString("id"), s.getDouble("x").toFloat(), s.getDouble("y").toFloat(),
+                s.optDouble("rotation", 0.0).toFloat())
+        },
+        list(o.optJSONArray("photos") ?: JSONArray()) {
+            val s = it as JSONObject
+            PhotoSticker(StickerImage.restore(s.getString("image")), s.getDouble("x").toFloat(),
+                s.getDouble("y").toFloat(), s.getDouble("scale").toFloat(), s.getDouble("rotation").toFloat())
+        }
+    )
     private fun profileJson(p: Profile) = JSONObject().put("id",p.id).put("name",p.name).put("signature",p.signature).put("paper",paperJson(p.paper))
     private fun profile(o: JSONObject) = Profile(o.getString("id"),o.getString("name"),o.getString("signature"),paper(o.getJSONObject("paper")))
     private fun snapJson(s: PaperSnapshot) = JSONObject().put("id",s.userId).put("name",s.name).put("signature",s.signature).put("paper",paperJson(s.paper))

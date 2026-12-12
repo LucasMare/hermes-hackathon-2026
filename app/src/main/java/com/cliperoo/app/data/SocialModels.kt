@@ -5,6 +5,7 @@ import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PaperSnapshot
 import com.cliperoo.app.core.Profile
 import com.cliperoo.app.core.Sticker
+import com.cliperoo.app.core.photoSeal
 import com.cliperoo.app.core.stickerCatalog
 
 object SocialConstants {
@@ -129,10 +130,11 @@ sealed class SocialException(message: String, cause: Throwable? = null) : Except
  */
 fun receivedStickersFromArchive(archive: List<ClipEvent>): Set<String> =
     archive.mapNotNull { event ->
-        event.other.signature.takeIf { it in stickerCatalog }
+        event.other.paper.photoSeal(event.other.signature)?.id ?: event.other.signature.takeIf { it in stickerCatalog }
     }.toSet()
 
 internal fun Paper.deepCopy(): Paper = copy(
+    photos = photos.toList(),
     stickers = stickers.map { Sticker(it.id, it.x, it.y, it.rotation) }
 )
 
@@ -142,11 +144,11 @@ internal fun PaperSnapshot.deepCopy(): PaperSnapshot = copy(
 
 internal fun Profile.toValidatedCloudProfile(uid: String): Profile {
     val cleanName = name.trim().take(SocialConstants.MAX_NAME_LENGTH)
-    val cleanSignature = signature.takeIf { it in stickerCatalog }
+    val cleanSignature = signature.takeIf { it in stickerCatalog || paper.photoSeal(it) != null }
         ?: throw SocialException.InvalidProfile("Unsupported signature sticker: $signature")
     val cleanStyle = paper.style.takeIf { it in SocialConstants.VALID_PAPER_STYLES }
         ?: throw SocialException.InvalidProfile("Unsupported paper style: ${paper.style}")
-    if (paper.stickers.size > SocialConstants.MAX_STICKERS_PER_PAPER) {
+    if (paper.stickers.size + paper.photos.size > SocialConstants.MAX_STICKERS_PER_PAPER) {
         throw SocialException.InvalidProfile(
             "Paper may hold at most ${SocialConstants.MAX_STICKERS_PER_PAPER} stickers."
         )
@@ -166,12 +168,12 @@ internal fun Profile.toValidatedCloudProfile(uid: String): Profile {
         id = uid,
         name = cleanName,
         signature = cleanSignature,
-        paper = Paper(style = cleanStyle, stickers = cleanStickers)
+        paper = Paper(style = cleanStyle, stickers = cleanStickers, photos = paper.photos.toList())
     )
 }
 
 internal fun Profile.toSanitizedInitialProfile(uid: String): Profile {
-    val safeSignature = if (signature in stickerCatalog) signature else "moon"
+    val safeSignature = if (signature in stickerCatalog || paper.photoSeal(signature) != null) signature else "moon"
     val safeStyle = if (paper.style in SocialConstants.VALID_PAPER_STYLES) paper.style else "cream"
     val safeStickers = paper.stickers
         .filter { it.id in stickerCatalog }
@@ -181,7 +183,7 @@ internal fun Profile.toSanitizedInitialProfile(uid: String): Profile {
         id = uid,
         name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
         signature = safeSignature,
-        paper = Paper(style = safeStyle, stickers = safeStickers)
+        paper = Paper(style = safeStyle, stickers = safeStickers, photos = paper.photos.toList())
     )
 }
 
@@ -191,6 +193,7 @@ internal fun PaperSnapshot.normalizedForComparison(): PaperSnapshot = PaperSnaps
     signature = signature,
     paper = Paper(
         style = paper.style,
+        photos = paper.photos.toList(),
         stickers = paper.stickers.map {
             Sticker(
                 id = it.id,

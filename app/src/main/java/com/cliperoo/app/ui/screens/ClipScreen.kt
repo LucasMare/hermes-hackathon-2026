@@ -122,7 +122,7 @@ fun ClipScreen(
                     }
                 }
                 Text(
-                    text = "Only your paper design, name, and signature seal (${stickerCatalog[state.profile.signature].orEmpty()}) are shared. Creases, strain, and app habits stay private.",
+                    text = "Only your paper design, name, and signature seal (${(stickerCatalog[state.profile.signature] ?: "Photo")}) are shared. Creases, strain, and app habits stay private.",
                     style = MaterialTheme.typography.bodySmall,
                     color = CliperooColors.MutedInk
                 )
@@ -206,7 +206,7 @@ private fun DemoClipSection(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Offering your ${stickerLabel(state.profile.signature)} seal ${stickerCatalog[state.profile.signature].orEmpty()}",
+                                text = "Offering your ${stickerLabel(state.profile.signature)} seal ${(stickerCatalog[state.profile.signature] ?: "Photo")}",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = CliperooColors.ForestInk
                             )
@@ -298,7 +298,7 @@ private fun DemoClipSection(
                                 }
                             }
                             Text(
-                                text = "Exchange: ${stickerCatalog[state.profile.signature].orEmpty()} ⇄ 🐈",
+                                text = "Exchange: ${(stickerCatalog[state.profile.signature] ?: "Photo")} ⇄ 🐈",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = CliperooColors.SageDeep,
                                 modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -376,7 +376,7 @@ private fun DemoClipSection(
                     ) {
                         val otherSig = lastEvent?.other?.signature ?: "cat"
                         Text(
-                            text = "${stickerCatalog[state.profile.signature].orEmpty()}  ⇄  ${stickerCatalog[otherSig].orEmpty()}",
+                            text = "${(stickerCatalog[state.profile.signature] ?: "Photo")}  ⇄  ${(stickerCatalog[otherSig] ?: "Photo")}",
                             fontSize = 30.sp
                         )
                         Text(

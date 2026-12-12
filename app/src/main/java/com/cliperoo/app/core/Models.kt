@@ -5,7 +5,14 @@ import java.util.UUID
 enum class ClipperMood { HAPPY, RESTLESS, FRUSTRATED, EXHAUSTED }
 enum class Mode { DEMO, LIVE }
 data class Sticker(val id: String, val x: Float, val y: Float, val rotation: Float = 0f)
-data class Paper(val style: String = "cream", val stickers: List<Sticker> = emptyList())
+data class Paper(
+    val style: String = "cream",
+    val stickers: List<Sticker> = emptyList(),
+    val photos: List<PhotoSticker> = emptyList()
+) {
+    init { require(photos.size <= PhotoSticker.MAX_COUNT) }
+    val full get() = stickers.size + photos.size >= 8
+}
 data class Profile(val id: String = UUID.randomUUID().toString(), val name: String = "", val signature: String = "moon", val paper: Paper = Paper())
 data class WellbeingState(val strain: Int = 0, val available: Boolean = true) {
     val condition: Int get() = 100 - strain.coerceIn(0, 100)
@@ -22,4 +29,4 @@ data class LocalState(val profile: Profile = Profile(), val selectedApps: Set<St
 data class AppOption(val id: String, val name: String)
 val appOptions = listOf(AppOption("com.instagram.android", "Instagram"), AppOption("com.zhiliaoapp.musically", "TikTok"), AppOption("com.facebook.katana", "Facebook"), AppOption("com.google.android.youtube", "YouTube"), AppOption("com.reddit.frontpage", "Reddit"))
 val stickerCatalog = linkedMapOf("moon" to "🌙", "star" to "⭐", "coffee" to "☕", "cat" to "🐈", "music" to "🎵", "flower" to "🌻", "heart" to "💚", "book" to "📚")
-fun Profile.snapshot() = PaperSnapshot(id, name, signature, paper.copy(stickers = paper.stickers.toList()))
+fun Profile.snapshot() = PaperSnapshot(id, name, signature, paper.copy(stickers = paper.stickers.toList(), photos = paper.photos.toList()))

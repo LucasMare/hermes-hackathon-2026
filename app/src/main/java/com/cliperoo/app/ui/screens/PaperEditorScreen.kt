@@ -213,7 +213,7 @@ fun PaperEditorScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(stickerCatalog[activeSticker.id].orEmpty(), fontSize = 22.sp)
+                    Text((stickerCatalog[activeSticker.id] ?: "Photo"), fontSize = 22.sp)
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = stickerLabel(activeSticker.id),
@@ -237,6 +237,12 @@ fun PaperEditorScreen(
                         Text("Remove", color = CliperooColors.Terracotta)
                     }
                 }
+            }
+        }
+
+        SectionCard("Photo stickers", "Up to four photos and eight stickers total. Only finished stickers on this Paper are shared when you CLIP.") {
+            StickerStudio(state, controller, canEdit, selectedStickerId, { selectedStickerId = it }) {
+                if (isLiveSocial) onLiveEdited()
             }
         }
 
@@ -298,7 +304,7 @@ fun PaperEditorScreen(
         // Decorative stickers tray
         SectionCard(
             title = "Stickers on your paper",
-            subtitle = "Tap to place or remove (${state.profile.paper.stickers.size} placed). Tap any sticker on the sheet to inspect."
+            subtitle = "Tap to place or remove (${state.profile.paper.stickers.size + state.profile.paper.photos.size}/8 placed)."
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 stickerCatalog.entries.chunked(4).forEach { row ->
@@ -313,7 +319,7 @@ fun PaperEditorScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(64.dp)
-                                    .clickable(enabled = canEdit) {
+                                    .clickable(enabled = canEdit && (placed || !state.profile.paper.full)) {
                                         controller.toggleSticker(id)
                                         if (isLiveSocial) onLiveEdited()
                                         if (placed && selectedStickerId == id) selectedStickerId = null
@@ -362,7 +368,7 @@ fun PaperEditorScreen(
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable(enabled = canEdit) {
+                                        .clickable(enabled = canEdit && (placed || !state.profile.paper.full)) {
                                             controller.toggleSticker(sigId)
                                             if (isLiveSocial) onLiveEdited()
                                         },
@@ -378,7 +384,7 @@ fun PaperEditorScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(stickerCatalog[sigId].orEmpty(), fontSize = 20.sp)
+                                        Text((stickerCatalog[sigId] ?: "Photo"), fontSize = 20.sp)
                                         Text(
                                             text = "From $friendName",
                                             style = MaterialTheme.typography.labelSmall,
@@ -432,7 +438,7 @@ fun PaperEditorScreen(
                     }
                 }
                 Text(
-                    text = "Current seal: ${stickerCatalog[state.profile.signature].orEmpty()} ${stickerLabel(state.profile.signature)}",
+                    text = "Current seal: ${(stickerCatalog[state.profile.signature] ?: "Photo")} ${stickerLabel(state.profile.signature)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = CliperooColors.Terracotta
                 )

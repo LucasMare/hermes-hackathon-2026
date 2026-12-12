@@ -39,6 +39,8 @@ import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.SocialStatus
 import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.core.stickerCatalog
+import com.cliperoo.app.core.photoSeal
+import com.cliperoo.app.ui.components.PhotoBadge
 import com.cliperoo.app.ui.components.ArchiveInkIcon
 import com.cliperoo.app.ui.components.LiveSignInGateCard
 import com.cliperoo.app.ui.components.PaperSheet
@@ -63,7 +65,7 @@ fun ArchiveScreen(
     var inspectedEvent by remember { mutableStateOf<ClipEvent?>(null) }
 
     val receivedSignatures = remember(state.archive) {
-        state.archive.map { it.other }.distinctBy { it.signature to it.name }
+        state.archive.map { it.other }.distinctBy { (it.paper.photoSeal(it.signature)?.id ?: it.signature) to it.name }
     }
 
     Column(
@@ -165,7 +167,7 @@ fun ArchiveScreen(
                             border = BorderStroke(1.dp, CliperooColors.SagePrimary.copy(alpha = 0.35f))
                         ) {
                             Text(
-                                text = "Yours: ${stickerCatalog[state.profile.signature].orEmpty()}",
+                                text = "Yours: ${(stickerCatalog[state.profile.signature] ?: "Photo")}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = CliperooColors.SageDeep,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -177,12 +179,15 @@ fun ArchiveScreen(
                                 color = CliperooColors.TerracottaWash,
                                 border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.35f))
                             ) {
-                                Text(
-                                    text = "${other.name.ifBlank { "Friend" }}: ${stickerCatalog[other.signature].orEmpty()}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = CliperooColors.Terracotta,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    other.paper.photoSeal(other.signature)?.let { PhotoBadge(it, Modifier.size(32.dp)) }
+                                    Text(
+                                        text = "${other.name.ifBlank { "Friend" }}: ${(stickerCatalog[other.signature] ?: "Photo")}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = CliperooColors.Terracotta,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -249,8 +254,8 @@ private fun ArchiveEventCard(
 ) {
     val friendName = event.other.name.ifBlank { "Friend" }
     val ownName = event.own.name.ifBlank { "You" }
-    val ownSig = stickerCatalog[event.own.signature].orEmpty()
-    val otherSig = stickerCatalog[event.other.signature].orEmpty()
+    val ownSig = (stickerCatalog[event.own.signature] ?: "Photo")
+    val otherSig = (stickerCatalog[event.other.signature] ?: "Photo")
     val formattedDate = remember(event.createdAt) {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(event.createdAt))
     }

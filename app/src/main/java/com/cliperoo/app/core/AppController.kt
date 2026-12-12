@@ -44,9 +44,34 @@ class AppController(
     fun toggleSticker(id: String) {
         if(id !in stickerCatalog) return
         val s=state.value; val p=s.profile.paper; val n=p.stickers.size
+        if (p.full && p.stickers.none { it.id == id }) return
         val next=if(p.stickers.any { it.id==id }) p.stickers.filterNot { it.id==id } else p.stickers+Sticker(id, .12f+(n%3)*.32f, .22f+(n/3)*.24f, if(n%2==0) -8f else 8f)
         update(s.copy(profile=s.profile.copy(paper=p.copy(stickers=next))))
     }
+    fun placePhoto(photo: PhotoSticker, asSeal: Boolean = false): Boolean {
+        val s = state.value
+        val profile = s.profile
+        val current = profile.paper.photos
+        val others = current.filterNot { it.image == photo.image }
+        if (others.size >= PhotoSticker.MAX_COUNT || others.size + profile.paper.stickers.size >= 8) return false
+        val photos = when {
+            asSeal -> listOf(photo) + others
+            current.size == others.size -> current + photo
+            else -> current.map { if (it.image == photo.image) photo else it }
+        }
+        update(s.copy(profile = profile.copy(paper = profile.paper.copy(photos = photos),
+            signature = if (asSeal) PhotoSticker.SIGNATURE else profile.signature)))
+        return true
+    }
+
+    fun removePhoto(image: StickerImage) {
+        val s = state.value
+        val p = s.profile
+        val photos = p.paper.photos.filterNot { it.image == image }
+        val signature = if (p.paper.photoSeal(p.signature) == image) "moon" else p.signature
+        update(s.copy(profile = p.copy(signature = signature, paper = p.paper.copy(photos = photos))))
+    }
+
     private val reads = Mutex()
     fun refresh() {
         if (!liveUsage) {
