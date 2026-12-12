@@ -28,8 +28,8 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun StickerStudio(
-    state: LocalState, controller: AppController, enabled: Boolean,
-    selected: String?, select: (String?) -> Unit, edited: () -> Unit
+    state: LocalState, savedPaper: Paper, controller: AppController, enabled: Boolean,
+    selected: String?, select: (String?) -> Unit
 ) {
     val context = LocalContext.current
     val profile = state.profile
@@ -64,7 +64,6 @@ internal fun StickerStudio(
         if (controller.placePhoto(photo, seal)) {
             feedback = ""
             select(photo.image.id)
-            edited()
         } else feedback = "Remove a sticker first. Each Paper holds eight stickers, including up to four photos."
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -103,11 +102,11 @@ internal fun StickerStudio(
                 OutlinedButton(onClick = { place(placed, true) }, enabled = usable && !seal) {
                     Text(if (seal) "Current signature" else "Use as signature")
                 }
-                TextButton(onClick = { controller.removePhoto(current); edited() }, enabled = usable) {
+                TextButton(onClick = { controller.removePhoto(current) }, enabled = usable) {
                     Text(if (seal) "Remove and reset seal to moon" else "Remove from Paper")
                 }
             }
-            if (current in saved.orEmpty() && placed == null) {
+            if (current in saved.orEmpty() && placed == null && savedPaper.photos.none { it.image == current }) {
                 TextButton(enabled = usable, onClick = {
                     task {
                         val next = saved.orEmpty() - current

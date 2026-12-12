@@ -54,16 +54,16 @@ fun PaperEditorScreen(
     state: LocalState,
     socialStatus: SocialStatus,
     controller: AppController,
-    hasUnsavedLiveChanges: Boolean,
-    lastLiveSaveConfirmed: Boolean,
-    onLiveEdited: () -> Unit,
+    savedPaper: com.cliperoo.app.core.Paper,
+    draftReady: Boolean,
+    hasUnsavedChanges: Boolean,
     onSignIn: () -> Unit,
     onSaveProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedStickerId by remember { mutableStateOf<String?>(null) }
     val isLiveSocial = controller.social.mode == Mode.LIVE
-    val canEdit = !isLiveSocial || (socialStatus.signedIn && !socialStatus.loading)
+    val canEdit = draftReady && (!isLiveSocial || (socialStatus.signedIn && !socialStatus.loading))
 
     // Derive received friend signatures from completed Archive events without altering originals
     val receivedSignatures = remember(state.archive) {
@@ -109,7 +109,7 @@ fun PaperEditorScreen(
             value = state.profile.name,
             onValueChange = {
                 controller.name(it)
-                if (isLiveSocial) onLiveEdited()
+
             },
             enabled = canEdit,
             label = { Text("Your name") },
@@ -144,14 +144,14 @@ fun PaperEditorScreen(
             height = 285.dp
         )
 
-        if (isLiveSocial && socialStatus.signedIn) {
+        if (!isLiveSocial || socialStatus.signedIn) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                color = if (hasUnsavedLiveChanges) CliperooColors.TerracottaWash else CliperooColors.SageSoft.copy(alpha = 0.6f),
+                color = if (hasUnsavedChanges) CliperooColors.TerracottaWash else CliperooColors.SageSoft.copy(alpha = 0.6f),
                 border = BorderStroke(
                     1.dp,
-                    if (hasUnsavedLiveChanges) CliperooColors.Terracotta.copy(alpha = 0.35f)
+                    if (hasUnsavedChanges) CliperooColors.Terracotta.copy(alpha = 0.35f)
                     else CliperooColors.SagePrimary.copy(alpha = 0.3f)
                 )
             ) {
@@ -161,15 +161,14 @@ fun PaperEditorScreen(
                 ) {
                     Text(
                         text = when {
-                            hasUnsavedLiveChanges -> "Unsaved live profile edits"
-                            lastLiveSaveConfirmed -> "Live profile saved"
-                            else -> "Live profile synced"
+                            hasUnsavedChanges -> "Unsaved Paper edits"
+                            else -> "Paper saved"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = CliperooColors.ForestInk
                     )
                     Text(
-                        text = "Save explicitly before leaving the editor or creating a CLIP so your live snapshot reflects these changes.",
+                        text = "Save to apply these edits to My Paper.",
                         style = MaterialTheme.typography.bodySmall,
                         color = CliperooColors.MutedInk
                     )
@@ -178,7 +177,7 @@ fun PaperEditorScreen(
                     }
                     Button(
                         onClick = onSaveProfile,
-                        enabled = !socialStatus.loading,
+                        enabled = canEdit && hasUnsavedChanges,
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
@@ -192,7 +191,7 @@ fun PaperEditorScreen(
                                 color = CliperooColors.DeskSurfaceElevated
                             )
                         } else {
-                            Text("Save live profile")
+                            Text("Save Paper")
                         }
                     }
                 }
@@ -230,7 +229,7 @@ fun PaperEditorScreen(
                         enabled = canEdit,
                         onClick = {
                             controller.toggleSticker(activeSticker.id)
-                            if (isLiveSocial) onLiveEdited()
+
                             selectedStickerId = null
                         }
                     ) {
@@ -241,9 +240,7 @@ fun PaperEditorScreen(
         }
 
         SectionCard("Photo stickers", "Up to four photos and eight stickers total. Only finished stickers on this Paper are shared when you CLIP.") {
-            StickerStudio(state, controller, canEdit, selectedStickerId, { selectedStickerId = it }) {
-                if (isLiveSocial) onLiveEdited()
-            }
+            StickerStudio(state, savedPaper, controller, canEdit, selectedStickerId) { selectedStickerId = it }
         }
 
         // Paper stock selector
@@ -264,7 +261,7 @@ fun PaperEditorScreen(
                             .weight(1f)
                             .clickable(enabled = canEdit, role = Role.RadioButton) {
                                 controller.style(style)
-                                if (isLiveSocial) onLiveEdited()
+
                             },
                         shape = RoundedCornerShape(14.dp),
                         color = if (selected) CliperooColors.SageSoft.copy(alpha = 0.45f) else CliperooColors.DeskSurface,
@@ -321,7 +318,7 @@ fun PaperEditorScreen(
                                     .height(64.dp)
                                     .clickable(enabled = canEdit && (placed || !state.profile.paper.full)) {
                                         controller.toggleSticker(id)
-                                        if (isLiveSocial) onLiveEdited()
+
                                         if (placed && selectedStickerId == id) selectedStickerId = null
                                     }
                                     .semantics {
@@ -370,7 +367,7 @@ fun PaperEditorScreen(
                                         .weight(1f)
                                         .clickable(enabled = canEdit && (placed || !state.profile.paper.full)) {
                                             controller.toggleSticker(sigId)
-                                            if (isLiveSocial) onLiveEdited()
+
                                         },
                                     shape = RoundedCornerShape(12.dp),
                                     color = if (placed) CliperooColors.TerracottaWash else CliperooColors.DeskSurface,
@@ -418,7 +415,7 @@ fun PaperEditorScreen(
                                     .height(54.dp)
                                     .clickable(enabled = canEdit, role = Role.RadioButton) {
                                         controller.signature(id)
-                                        if (isLiveSocial) onLiveEdited()
+
                                     }
                                     .semantics {
                                         contentDescription = "${stickerLabel(id)} signature seal"

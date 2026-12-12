@@ -63,9 +63,16 @@ class SocialSession internal constructor(
         }
     }
 
-    suspend fun saveProfile() = runAction("Profile save failed.") {
-        val profile = local.value.profile
-        withContext(Dispatchers.IO) { saveProfile(profile) }
+    suspend fun saveProfile(edited: Profile? = null): Boolean {
+        var saved = false
+        runAction("Profile save failed.") {
+            val profile = edited?.copy(name = edited.name.trim()) ?: local.value.profile
+            check(profile.id == local.value.profile.id)
+            withContext(Dispatchers.IO) { saveProfile(profile) }
+            if (edited != null) publish(local.value.copy(profile = profile))
+            saved = true
+        }
+        return saved
     }
 
     /** Serialize credential changes with social writes and detach the old observer before switching. */

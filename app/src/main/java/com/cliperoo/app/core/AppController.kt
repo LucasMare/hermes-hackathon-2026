@@ -32,9 +32,44 @@ class AppController(
 
     val session = SocialSession(social, state) { mutable.value = it }
 
-    fun name(value: String) = update(state.value.copy(profile = state.value.profile.copy(name = value.take(40))))
-    fun signature(value: String) { if (value in stickerCatalog) update(state.value.copy(profile = state.value.profile.copy(signature = value))) }
-    fun style(value: String) = update(state.value.copy(profile=state.value.profile.copy(paper=state.value.profile.paper.copy(style=value))))
+    private val draft = MutableStateFlow<Profile?>(null)
+    val paperDraft = draft.asStateFlow()
+
+    fun beginPaperEdit() {
+        val saved = state.value.profile
+        if (draft.value?.id != saved.id) draft.value = saved.copy(paper = saved.snapshot().paper)
+    }
+
+    fun discardPaperEdit() { draft.value = null }
+
+    suspend fun savePaperEdit(): Boolean {
+        val edited = draft.value ?: return false
+        if (state.value.profile.id != edited.id) return false
+        if (liveSocial) {
+            if (!session.saveProfile(edited)) return false
+        } else update(state.value.copy(profile = edited))
+        if (draft.value != edited) return false
+        draft.value = state.value.profile
+        return true
+    }
+
+    private fun editableProfile() = draft.value?.takeIf { it.id == state.value.profile.id } ?: state.value.profile
+
+    private fun applyProfileEdit(profile: Profile) {
+        if (state.value.profile.id != profile.id) return
+        if (draft.value != null) {
+            if (draft.value?.id == profile.id) draft.value = profile
+        } else update(state.value.copy(profile = profile))
+    }
+
+    fun name(value: String) = applyProfileEdit(editableProfile().copy(name = value.take(40)))
+    fun signature(value: String) {
+        if (value in stickerCatalog) applyProfileEdit(editableProfile().copy(signature = value))
+    }
+    fun style(value: String) {
+        val profile = editableProfile()
+        applyProfileEdit(profile.copy(paper = profile.paper.copy(style = value)))
+    }
     fun toggleApp(id: String) {
         val s = state.value
         val apps = if (id in s.selectedApps) s.selectedApps - id else s.selectedApps + id
@@ -43,14 +78,13 @@ class AppController(
     }
     fun toggleSticker(id: String) {
         if(id !in stickerCatalog) return
-        val s=state.value; val p=s.profile.paper; val n=p.stickers.size
+        val profile = editableProfile(); val p = profile.paper; val n = p.stickers.size
         if (p.full && p.stickers.none { it.id == id }) return
         val next=if(p.stickers.any { it.id==id }) p.stickers.filterNot { it.id==id } else p.stickers+Sticker(id, .12f+(n%3)*.32f, .22f+(n/3)*.24f, if(n%2==0) -8f else 8f)
-        update(s.copy(profile=s.profile.copy(paper=p.copy(stickers=next))))
+        applyProfileEdit(profile.copy(paper = p.copy(stickers = next)))
     }
     fun placePhoto(photo: PhotoSticker, asSeal: Boolean = false): Boolean {
-        val s = state.value
-        val profile = s.profile
+        val profile = editableProfile()
         val current = profile.paper.photos
         val others = current.filterNot { it.image == photo.image }
         if (others.size >= PhotoSticker.MAX_COUNT || others.size + profile.paper.stickers.size >= 8) return false
@@ -59,17 +93,16 @@ class AppController(
             current.size == others.size -> current + photo
             else -> current.map { if (it.image == photo.image) photo else it }
         }
-        update(s.copy(profile = profile.copy(paper = profile.paper.copy(photos = photos),
-            signature = if (asSeal) PhotoSticker.SIGNATURE else profile.signature)))
+        applyProfileEdit(profile.copy(paper = profile.paper.copy(photos = photos),
+            signature = if (asSeal) PhotoSticker.SIGNATURE else profile.signature))
         return true
     }
 
     fun removePhoto(image: StickerImage) {
-        val s = state.value
-        val p = s.profile
+        val p = editableProfile()
         val photos = p.paper.photos.filterNot { it.image == image }
         val signature = if (p.paper.photoSeal(p.signature) == image) "moon" else p.signature
-        update(s.copy(profile = p.copy(signature = signature, paper = p.paper.copy(photos = photos))))
+        applyProfileEdit(p.copy(signature = signature, paper = p.paper.copy(photos = photos)))
     }
 
     private val reads = Mutex()

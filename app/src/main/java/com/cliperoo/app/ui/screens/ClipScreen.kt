@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppController,
-               hasUnsavedLiveChanges: Boolean, onSaveProfile: () -> Unit, onOpenArchive: () -> Unit,
+               onOpenArchive: () -> Unit,
                modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -71,10 +71,7 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
             if (socialStatus.syncing) Text("Reconnecting to your invitation…")
             if (socialStatus.code == null) {
                 SharingNote()
-                if (hasUnsavedLiveChanges) {
-                    Text("Save your Paper edits before starting the exchange.")
-                    Button(onClick = onSaveProfile, enabled = enabled) { Text("Save changes") }
-                } else InviteRoles(enabled, { scope.launch { controller.session.create() } },
+                InviteRoles(enabled, { scope.launch { controller.session.create() } },
                     { code -> scope.launch { controller.session.join(code) } })
             } else if (preview?.other != null) {
                 PeerConsent(preview.own, preview.other, preview.ownConfirmed, preview.otherConfirmed,
