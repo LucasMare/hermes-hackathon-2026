@@ -15,23 +15,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 object CliperooColors {
-    val DeskBackground = Color(0xFFF5EFE1)
+    val DeskBackground = Color(0xFFF5F2E9)
     val DeskSurface = Color(0xFFFBF7EE)
     val DeskSurfaceElevated = Color(0xFFFFFDF7)
     val DeskBorder = Color(0xFFE2D7C3)
 
-    val ForestInk = Color(0xFF243830)
-    val MutedInk = Color(0xFF5A6B63)
-    val SubtleInk = Color(0xFF7D8A82)
+    val ForestInk = Color(0xFF262925)
+    val MutedInk = Color(0xFF545951)
+    val SubtleInk = Color(0xFF60665D)
 
-    val SagePrimary = Color(0xFF3F6A56)
+    val SagePrimary = Color(0xFF4F654B)
     val SageSoft = Color(0xFFDCE8D8)
     val SageDeep = Color(0xFF2C4D3E)
 
-    val Terracotta = Color(0xFF9E5734)
+    val Terracotta = Color(0xFF914D40)
     val TerracottaWash = Color(0xFFF5E6DB)
 
-    val PaperCream = Color(0xFFFFFAED)
+    val PaperCream = Color(0xFFFFFDF7)
     val PaperCreamEdge = Color(0xFFE7DEC9)
     val PaperSage = Color(0xFFE2EDE0)
     val PaperSageEdge = Color(0xFFC4D6C0)
@@ -149,9 +149,9 @@ val HandwrittenNoteStyle = TextStyle(
 )
 
 private val CliperooShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp)
+    small = RoundedCornerShape(4.dp),
+    medium = RoundedCornerShape(6.dp),
+    large = RoundedCornerShape(8.dp)
 )
 
 @Composable

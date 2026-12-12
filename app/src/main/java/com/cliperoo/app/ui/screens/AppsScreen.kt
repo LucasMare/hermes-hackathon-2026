@@ -69,6 +69,12 @@ fun AppsScreen(
             )
         }
 
+        if (controller.wellbeing.mode == Mode.DEMO) {
+            Row {
+                androidx.compose.material3.TextButton(onClick = { controller.simulate(30) }) { Text("Simulate use") }
+                androidx.compose.material3.TextButton(onClick = { controller.simulate(-25) }) { Text("Simulate recovery") }
+            }
+        } else androidx.compose.material3.TextButton(onClick = controller::refresh) { Text("Refresh habits") }
         ClipperAlertSettings(controller.wellbeing.mode == Mode.LIVE)
         // Explicit no-limits reassurance
         Surface(
@@ -99,7 +105,7 @@ fun AppsScreen(
             UsageAccessUnavailableCard(controller)
         } else if (controller.wellbeing.mode == Mode.DEMO) {
             Text(
-                text = "DEMO • Selection is saved locally. Use the Home demo controls to test creases and recovery.",
+                text = "DEMO • Selection is saved locally. Use the demo controls above to test creases and recovery.",
                 style = MaterialTheme.typography.labelSmall,
                 color = CliperooColors.Terracotta
             )

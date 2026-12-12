@@ -124,7 +124,7 @@ fun PaperSheet(
                     .padding(horizontal = 6.dp)
                     .offset(y = 5.dp)
                     .rotate(0.9f),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(2.dp),
                 color = Color(0xFFE7DEC9),
                 border = BorderStroke(1.dp, CliperooColors.DeskBorder.copy(alpha = 0.7f))
             ) {}
@@ -137,10 +137,10 @@ fun PaperSheet(
                 .height(height)
                 .align(Alignment.BottomCenter)
                 .rotate(sheetTilt),
-            shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
+            shape = RoundedCornerShape(2.dp),
             color = weatheredBg,
             border = BorderStroke(1.2.dp, weatheredEdge),
-            shadowElevation = if (compact) 2.dp else 6.dp
+            shadowElevation = if (compact) 1.dp else 3.dp
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -271,7 +271,7 @@ fun PaperSheet(
                     mood = wellbeing.mood,
                     available = wellbeing.available,
                     size = clipperSize,
-                    showAura = !compact
+                    showAura = false
                 )
                 signatureId?.let { id ->
                     paper.photoSeal(id)?.let { PhotoBadge(it, Modifier.align(Alignment.BottomEnd).size(28.dp)) }
@@ -341,16 +341,6 @@ private fun DrawScope.drawPaperTextureAndFrame(
             )
         }
     }
-
-    // Inner stationery border frame
-    val inset = if (compact) 4.dp.toPx() else 6.dp.toPx()
-    drawRoundRect(
-        color = edgeColor.copy(alpha = 0.55f),
-        topLeft = Offset(inset, inset),
-        size = Size(size.width - inset * 2f, size.height - inset * 2f),
-        cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-        style = Stroke(width = 1.dp.toPx())
-    )
 
     // Subtle dog-ear crease in bottom-right corner that deepens with strain
     val fold = (14.dp.toPx() + strainFraction * 12.dp.toPx()) * if (compact) 0.7f else 1f

@@ -1,5 +1,9 @@
 package com.cliperoo.app.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.key
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -60,11 +64,11 @@ import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
 import kotlinx.coroutines.launch
 
 private enum class CliperooTab(val label: String) {
-    HOME("Home"),
+    HOME("My Paper"),
     PAPER("Paper"),
-    CLIP("CLIP"),
+    CLIP("Let’s CLIP"),
     ARCHIVE("Archive"),
-    APPS("Apps")
+    APPS("Settings")
 }
 
 @Composable
@@ -169,6 +173,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                 }
             }
 
+            BackHandler(enabled = activeTab != CliperooTab.HOME) { requestTabChange(CliperooTab.HOME) }
             Scaffold(
                 containerColor = CliperooColors.DeskBackground,
                 bottomBar = {
@@ -178,8 +183,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                             containerColor = CliperooColors.DeskSurfaceElevated,
                             tonalElevation = 0.dp
                         ) {
-                            CliperooTab.entries.forEach { tab ->
-                                val selected = activeTab == tab
+                            listOf(CliperooTab.HOME, CliperooTab.CLIP, CliperooTab.ARCHIVE).forEach { tab ->
+                                val selected = activeTab == tab || (tab == CliperooTab.HOME && activeTab in listOf(CliperooTab.PAPER, CliperooTab.APPS))
                                 val iconTint = if (selected) CliperooColors.SageDeep else CliperooColors.MutedInk
                                 NavigationBarItem(
                                     selected = selected,
@@ -193,7 +198,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     ),
                                     icon = {
                                         when (tab) {
-                                            CliperooTab.HOME -> HomeInkIcon(tint = iconTint, filled = selected)
+                                            CliperooTab.HOME -> PaperInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.PAPER -> PaperInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.CLIP -> ClipInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.ARCHIVE -> ArchiveInkIcon(tint = iconTint, filled = selected)
@@ -213,40 +218,38 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                     }
                 }
             ) { padding ->
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
                 Column(
                     modifier = Modifier
+                        .widthIn(max = 600.dp)
                         .fillMaxSize()
-                        .padding(padding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .verticalScroll(key(activeTab) { rememberScrollState() })
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Compact brand & mode header
+                    // Masthead and contextual navigation
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text(
-                                text = "cliperoo.",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = CliperooColors.ForestInk
-                            )
-                            Text(
-                                text = "Collect memories, not screen time.",
-                                style = HandwrittenNoteStyle,
-                                color = CliperooColors.SagePrimary
-                            )
+                        Text("cliperoo.", style = MaterialTheme.typography.titleLarge)
+                        if (activeTab == CliperooTab.HOME) {
+                            TextButton(onClick = { requestTabChange(CliperooTab.APPS) }) { Text("Settings") }
+                        } else if (activeTab in listOf(CliperooTab.PAPER, CliperooTab.APPS)) {
+                            TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
                         }
                     }
 
-                    ModeBanner(
-                        wellbeingMode = controller.wellbeing.mode,
-                        socialMode = controller.social.mode,
-                        wellbeingAvailable = state.wellbeing.available,
-                        socialSignedIn = socialStatus.signedIn
-                    )
+                    if (activeTab == CliperooTab.APPS || controller.wellbeing.mode == Mode.DEMO || !isLiveSocial) {
+                        Text(
+                            listOf(
+                                if (controller.wellbeing.mode == Mode.DEMO) "Demo habits" else "Live habits",
+                                if (!isLiveSocial) "Demo CLIP" else "Live CLIP"
+                            ).joinToString("   ·   "),
+                            style = MaterialTheme.typography.labelMedium, color = CliperooColors.MutedInk
+                        )
+                    }
 
                     AnimatedContent(
                         targetState = activeTab,
@@ -258,10 +261,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                         when (tab) {
                             CliperooTab.HOME -> HomeScreen(
                                 state = state,
-                                controller = controller,
-                                onOpenWelcome = { showOnboarding = true },
-                                onOpenPaper = { requestTabChange(CliperooTab.PAPER) },
-                                onOpenApps = { requestTabChange(CliperooTab.APPS) }
+                                onOpenPaper = { requestTabChange(CliperooTab.PAPER) }
                             )
                             CliperooTab.PAPER -> PaperEditorScreen(
                                 state = state,
@@ -308,6 +308,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                         }
                     }
                 }
+            }
+
             }
 
             pendingLeaveTab?.let { targetTab ->
