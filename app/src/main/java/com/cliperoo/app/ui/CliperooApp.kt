@@ -59,14 +59,12 @@ import com.cliperoo.app.ui.screens.ArchiveScreen
 import com.cliperoo.app.ui.screens.ClipScreen
 import com.cliperoo.app.ui.screens.HomeScreen
 import com.cliperoo.app.ui.screens.OnboardingScreen
-import com.cliperoo.app.ui.screens.PaperEditorScreen
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.CliperooTheme
 import kotlinx.coroutines.launch
 
 private enum class CliperooTab(val label: String) {
     HOME("My Paper"),
-    PAPER("Paper"),
     CLIP("Let’s CLIP"),
     ARCHIVE("Archive"),
     APPS("Settings"),
@@ -145,8 +143,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
             val activeTab = CliperooTab.entries.firstOrNull { it.name == currentTab } ?: CliperooTab.HOME
 
             fun moveTo(target: CliperooTab) {
-                if (activeTab == CliperooTab.PAPER && target != CliperooTab.PAPER) controller.discardPaperEdit()
-                if (target == CliperooTab.PAPER) controller.beginPaperEdit()
+                if (draft != null) controller.discardPaperEdit()
                 if (target == CliperooTab.CLIP && activeTab != CliperooTab.CLIP) {
                     clipReturn = if (activeTab == CliperooTab.ARCHIVE) CliperooTab.ARCHIVE else CliperooTab.HOME
                 }
@@ -154,13 +151,13 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
             }
 
             fun requestTabChange(target: CliperooTab) {
-                if (activeTab == CliperooTab.PAPER && target != CliperooTab.PAPER && hasUnsavedChanges) {
+                if (draft != null && hasUnsavedChanges) {
                     pendingLeaveTab = target
                 } else moveTo(target)
             }
 
-            LaunchedEffect(activeTab, state.profile.id) {
-                if (activeTab == CliperooTab.PAPER) controller.beginPaperEdit()
+            LaunchedEffect(state.profile.id) {
+                if (paperDraft != null && draft == null) controller.discardPaperEdit()
             }
             LaunchedEffect(openHome) {
                 if (openHome > 0) requestTabChange(CliperooTab.HOME)
@@ -178,7 +175,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                 }
             }
 
-            BackHandler(enabled = activeTab != CliperooTab.HOME) {
+            BackHandler(enabled = activeTab != CliperooTab.HOME || draft != null) {
                 requestTabChange(when (activeTab) {
                     CliperooTab.DEVELOPER -> CliperooTab.APPS
                     CliperooTab.CLIP -> clipReturn
@@ -222,7 +219,9 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                 Box(Modifier.fillMaxSize().then(if (notebook) Modifier.woodDesk() else Modifier).padding(padding),
                     contentAlignment = Alignment.TopCenter) {
                     if (notebook) {
-                        HomeScreen(state, onOpenPaper = { requestTabChange(CliperooTab.PAPER) },
+                        HomeScreen(state, draft, socialStatus, controller, onSignIn = ::signInAndLoadArchive,
+                            onSave = { savePaper { controller.discardPaperEdit() } },
+                            onCancel = { requestTabChange(CliperooTab.HOME) },
                             onSettings = { requestTabChange(CliperooTab.APPS) },
                             onClip = { requestTabChange(CliperooTab.CLIP) },
                             modeLabel = listOfNotNull(
@@ -246,7 +245,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("cliperoo.", style = MaterialTheme.typography.titleLarge)
-                            if (activeTab in listOf(CliperooTab.PAPER, CliperooTab.APPS)) {
+                            if (activeTab == CliperooTab.APPS) {
                                 TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
                             }
                         }
@@ -265,15 +264,6 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                             val tab = activeTab
                             when (tab) {
                                 CliperooTab.HOME -> Unit
-                                CliperooTab.PAPER -> PaperEditorScreen(
-                                    state = draft?.let { state.copy(profile = it) } ?: state,
-                                    socialStatus = socialStatus,
-                                    controller = controller,
-                                    draftReady = draft != null,
-                                    hasUnsavedChanges = hasUnsavedChanges,
-                                    onSignIn = ::signInAndLoadArchive,
-                                    onSaveProfile = { savePaper() }
-                                )
                                 CliperooTab.CLIP -> ClipScreen(
                                     state = state,
                                     socialStatus = socialStatus,

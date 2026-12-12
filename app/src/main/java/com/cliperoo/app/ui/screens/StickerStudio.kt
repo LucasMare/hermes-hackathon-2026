@@ -52,14 +52,13 @@ internal fun StickerStudio(
         if (uri != null && canEdit) task { source = withContext(Dispatchers.IO) { loadPickedImage(context, uri) } }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button(
+        TextButton(
             onClick = {
                 runCatching { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
                     .onFailure { feedback = "Photo picker unavailable on this device." }
             },
             enabled = enabled && !busy && !full,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Add photo sticker") }
+        ) { Text("Add photo") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (full) Text("This Paper holds up to four photo stickers and eight stickers total.")
         if (feedback.isNotBlank()) Text(feedback, color = CliperooColors.Terracotta)

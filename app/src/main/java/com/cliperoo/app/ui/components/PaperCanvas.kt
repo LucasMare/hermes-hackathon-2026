@@ -143,7 +143,10 @@ fun PaperSheet(
         modifier = modifier
             .fillMaxWidth()
             .height(height + if (showClipper && !compact) 22.dp else 0.dp)
-            .semantics { contentDescription = accessibilityText }
+            .semantics {
+                contentDescription = accessibilityText
+                if (notebook && onStickerTap != null) onClick("Edit Paper") { onStickerTap(null); true }
+            }
     ) {
         // Subtle desk shadow sheet underneath for stacked tactile feel
         if (!compact && !notebook) {

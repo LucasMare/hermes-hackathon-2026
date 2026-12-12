@@ -32,11 +32,7 @@ import com.cliperoo.app.ui.theme.paperStyleLabel
 import kotlin.math.atan2
 
 @Composable
-internal fun PaperDesignPicker(
-    paper: Paper, finish: PaperFinish, clipperMaterial: ClipperMaterial, enabled: Boolean,
-    onStyle: (String) -> Unit, onColor: (String?) -> Unit
-) {
-    var colorOpen by remember { mutableStateOf(false) }
+internal fun PaperDesignOptions(paper: Paper, enabled: Boolean, onStyle: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         paperDesigns.chunked(3).forEach { designs ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -55,16 +51,6 @@ internal fun PaperDesignPicker(
                 }
             }
         }
-        Row {
-            TextButton({ colorOpen = true }, enabled = enabled) { Text("Custom color") }
-            if (paper.baseColor != null) {
-                TextButton({ onColor(null) }, enabled = enabled) { Text("Use design color") }
-            }
-        }
-    }
-    if (colorOpen) PaperColorDialog(paper, finish, clipperMaterial, { colorOpen = false }) {
-        onColor(it)
-        colorOpen = false
     }
 }
 
@@ -78,8 +64,8 @@ private fun PatternSample(paper: Paper, modifier: Modifier) {
 }
 
 @Composable
-private fun PaperColorDialog(
-    paper: Paper, finish: PaperFinish, clipperMaterial: ClipperMaterial, dismiss: () -> Unit, apply: (String) -> Unit
+internal fun PaperColorDialog(
+    paper: Paper, finish: PaperFinish, clipperMaterial: ClipperMaterial, dismiss: () -> Unit, apply: (String?) -> Unit
 ) {
     val initial = remember(paper) {
         FloatArray(3).also { android.graphics.Color.colorToHSV(
@@ -136,6 +122,11 @@ private fun PaperColorDialog(
             }
         },
         confirmButton = { TextButton({ apply(hex) }) { Text("Apply") } },
-        dismissButton = { TextButton(dismiss) { Text("Cancel") } }
+        dismissButton = {
+            Row {
+                if (paper.baseColor != null) TextButton({ apply(null) }) { Text("Design color") }
+                TextButton(dismiss) { Text("Cancel") }
+            }
+        }
     )
 }
