@@ -11,11 +11,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
-import android.util.Log
+import android.os.SystemClock
 import com.cliperoo.app.core.ClipInvitation
 import com.cliperoo.app.data.ClipQrCodec
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun blePermissions(host: Boolean): Array<String> = if (Build.VERSION.SDK_INT >= 31) {
     arrayOf(Manifest.permission.BLUETOOTH_CONNECT,
@@ -25,368 +24,292 @@ internal fun blePermissions(host: Boolean): Array<String> = if (Build.VERSION.SD
 internal fun Context.hasBlePermissions(host: Boolean) =
     blePermissions(host).all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-internal object ProximityDiagnostics {
-    @Volatile var role = "idle"
-    @Volatile var stage = "Idle"
-    @Volatile var lastHandshake: String? = null
-    @Volatile var lastError: String? = null
-    @Volatile var connected = false
-    @Volatile var nfcRole = "idle"
-}
-
 @SuppressLint("MissingPermission")
-internal fun Context.isBleRadioOn(): Boolean =
-    runCatching { getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true }.getOrDefault(false)
+internal fun Context.bleAdapterState(): Int = runCatching {
+    getSystemService(BluetoothManager::class.java)?.adapter?.state ?: BluetoothAdapter.ERROR
+}.getOrDefault(BluetoothAdapter.ERROR)
+
+internal fun Context.isBleRadioOn() = bleAdapterState() == BluetoothAdapter.STATE_ON
 
 internal fun decodeBleToken(value: ByteArray): String? =
     value.toString(Charsets.US_ASCII).takeIf(ClipQrCodec::isValidCode)
 
+internal data class BleFailure(val message: String, val retryable: Boolean)
+
+/** One short-lived host or guest attempt. No Android Bluetooth callback touches ownership off main. */
 @SuppressLint("MissingPermission")
 internal class BleInvitation(
     private val context: Context,
     private val notice: (String) -> Unit,
-    private val failed: (String) -> Unit,
+    private val failed: (BleFailure) -> Unit,
 ) : AutoCloseable {
     private val manager = context.getSystemService(BluetoothManager::class.java)
-    private val adapter get() = manager?.adapter
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val alive = AtomicBoolean(true)
-    private val connecting = AtomicBoolean(false)
-    private val delivered = AtomicBoolean(false)
-    private var discoveryStarted = false
-    private var advertiseRestartRunnable: Runnable? = null
-    private var server: BluetoothGattServer? = null
-    private var gatt: BluetoothGatt? = null
-    private var scanner: BluetoothLeScanner? = null
-    private var scan: ScanCallback? = null
-    private var advertiser: BluetoothLeAdvertiser? = null
-    private var advertise: AdvertiseCallback? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val attempt = ownership.open()
+    private var stage = ""
+    private val hostStartup = BleHostStartup()
 
-    @Synchronized
-    fun host(invite: ClipInvitation) {
-        resetDiagnostics()
-        check(context.isBleRadioOn()) { "Bluetooth is off or unavailable." }
-        check(System.currentTimeMillis() < invite.expiresAt) { "Bluetooth invitation expired. Create a new invitation." }
-        ProximityDiagnostics.stage = "Registering GATT service"
-        advertiser = adapter?.bluetoothLeAdvertiser ?: error("Bluetooth advertising unavailable")
-        val characteristic = BluetoothGattCharacteristic(CHARACTERISTIC,
-            BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ)
-        val service = BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
-            addCharacteristic(characteristic)
-        }
-        Log.d(TAG, "host: opening GATT server and adding service")
-        server = manager?.openGattServer(context, object : BluetoothGattServerCallback() {
-            override fun onServiceAdded(status: Int, added: BluetoothGattService) = synchronized(this@BleInvitation) {
-                if (!alive.get()) return@synchronized
-                Log.d(TAG, "onServiceAdded: status=$status")
-                if (status != BluetoothGatt.GATT_SUCCESS) {
-                    fail("Bluetooth service registration failed ($status)")
-                    return@synchronized
-                }
-                postMain { startHostAdvertising(invite) }
-            }
-
-            override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
-                synchronized(this@BleInvitation) {
-                    if (!alive.get()) return
-                    val connected = newState == BluetoothProfile.STATE_CONNECTED
-                    ProximityDiagnostics.connected = connected
-                    Log.d(TAG, "host onConnectionStateChange: status=$status state=$newState connected=$connected")
-                    if (connected) {
-                        cancelAdvertiseRestart()
-                        ProximityDiagnostics.stage = "Guest connected"
-                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
-                        if (System.currentTimeMillis() < invite.expiresAt && context.isBleRadioOn()) {
-                            Log.d(TAG, "host: remote disconnected; scheduling advertising restart")
-                            scheduleAdvertiseRestart(invite)
-                        }
-                    }
-                }
-            }
-
-            override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
-                                                      requested: BluetoothGattCharacteristic) {
-                synchronized(this@BleInvitation) {
-                    if (!alive.get()) return
-                    val unlocked = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false
-                    val validUuid = requested.uuid == CHARACTERISTIC
-                    val validOffset = offset == 0
-                    val notExpired = System.currentTimeMillis() < invite.expiresAt
-                    val rejectionReason = when {
-                        !unlocked -> "locked"
-                        !validUuid -> "invalid_uuid"
-                        !validOffset -> "invalid_offset($offset)"
-                        !notExpired -> "expired"
-                        else -> null
-                    }
-                    val allowed = rejectionReason == null
-                    if (allowed) {
-                        Log.d(TAG, "onCharacteristicReadRequest: allowed requestId=$requestId")
-                    } else {
-                        Log.w(TAG, "onCharacteristicReadRequest: rejected reason=$rejectionReason requestId=$requestId")
-                    }
-                    runCatching {
-                        val sent = server?.sendResponse(device, requestId,
-                            if (allowed) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE,
-                            offset, if (allowed) invite.code.toByteArray(Charsets.US_ASCII) else null)
-                        if (allowed && sent == true) {
-                            ProximityDiagnostics.stage = "Invitation token served"
-                            Log.d(TAG, "onCharacteristicReadRequest: response sent")
-                        } else if (allowed) {
-                            Log.w(TAG, "onCharacteristicReadRequest: sendResponse returned $sent")
-                        }
-                    }.onFailure {
-                        Log.w(TAG, "onCharacteristicReadRequest: sendResponse failed", it)
-                        fail("Bluetooth invitation read failed")
-                    }
-                }
-            }
-        }) ?: error("Bluetooth GATT hosting unavailable")
-        check(server?.addService(service) == true) { "Bluetooth service registration failed" }
-        ProximityDiagnostics.role = "BLE host"
-    }
-
-    @Suppress("DEPRECATION")
-    @Synchronized
-    fun join(deliver: (String) -> Unit) {
-        resetDiagnostics()
-        check(context.isBleRadioOn()) { "Bluetooth is off or unavailable." }
-        scanner = adapter?.bluetoothLeScanner ?: error("Bluetooth scanning unavailable")
-        val connection = object : BluetoothGattCallback() {
-            override fun onConnectionStateChange(link: BluetoothGatt, status: Int, state: Int) =
-                synchronized(this@BleInvitation) {
-                    if (!alive.get() || gatt !== link) return@synchronized
-                    val connected = state == BluetoothProfile.STATE_CONNECTED
-                    ProximityDiagnostics.connected = connected
-                    Log.d(TAG, "onConnectionStateChange: status=$status state=$state connected=$connected")
-                    if (status != BluetoothGatt.GATT_SUCCESS || !connected) {
-                        fail("Bluetooth link ended (status $status). Retry nearby.")
-                        return@synchronized
-                    }
-                    if (discoveryStarted) return@synchronized
-                    discoveryStarted = true
-                    progress("Discovering services", "Checking the nearby invitation…")
-                    postMain {
-                        if (gatt !== link) return@postMain
-                        val refreshed = refreshGattCache(link)
-                        Log.d(TAG, "refreshGattCache: refreshed=$refreshed; scheduling discoverServices in ${DISCOVERY_DELAY_MS}ms")
-                        postMain(DISCOVERY_DELAY_MS) {
-                            if (gatt !== link) return@postMain
-                            Log.d(TAG, "discoverServices: starting")
-                            val started = runCatching { link.discoverServices() }.getOrElse {
-                                Log.w(TAG, "discoverServices: threw", it)
-                                false
-                            }
-                            if (!started) {
-                                Log.w(TAG, "discoverServices: returned false")
-                                fail("Bluetooth service discovery could not start.")
-                            }
-                        }
-                    }
-                }
-
-            override fun onServicesDiscovered(link: BluetoothGatt, status: Int) =
-                synchronized(this@BleInvitation) {
-                    if (!alive.get() || gatt !== link) return@synchronized
-                    val service = link.getService(SERVICE)
-                    val field = service?.getCharacteristic(CHARACTERISTIC)
-                    Log.d(TAG, "onServicesDiscovered: status=$status serviceFound=${service != null} charFound=${field != null}")
-                    if (status != BluetoothGatt.GATT_SUCCESS || field == null) {
-                        fail("Bluetooth invitation characteristic unavailable (status $status).")
-                        return@synchronized
-                    }
-                    progress("Reading invitation", "Reading the nearby invitation…")
-                    postMain(READ_DELAY_MS) {
-                        if (gatt !== link) return@postMain
-                        Log.d(TAG, "readCharacteristic: starting")
-                        val started = runCatching { link.readCharacteristic(field) }.getOrElse {
-                            Log.w(TAG, "readCharacteristic: threw", it)
-                            false
-                        }
-                        if (!started) {
-                            Log.w(TAG, "readCharacteristic: returned false")
-                            fail("Bluetooth invitation read could not start.")
-                        }
-                    }
-                }
-
-            private fun decode(link: BluetoothGatt, field: BluetoothGattCharacteristic, bytes: ByteArray, status: Int) =
-                synchronized(this@BleInvitation) {
-                    if (!alive.get() || gatt !== link) return@synchronized
-                    val code = decodeBleToken(bytes)
-                    Log.d(TAG, "onCharacteristicRead: status=$status bytes=${bytes.size} validUuid=${field.uuid == CHARACTERISTIC} validCode=${code != null}")
-                    if (status == BluetoothGatt.GATT_SUCCESS && field.uuid == CHARACTERISTIC && code != null) {
-                        if (!delivered.compareAndSet(false, true)) return@synchronized
-                        ProximityDiagnostics.lastHandshake = "BLE token received"
-                        ProximityDiagnostics.stage = "Token received"
-                        close()
-                        deliver(code)
-                    } else {
-                        fail("Bluetooth invitation read was invalid or expired (status $status).")
-                    }
-                }
-
-            override fun onCharacteristicRead(gatt: BluetoothGatt, field: BluetoothGattCharacteristic,
-                                              value: ByteArray, status: Int) = decode(gatt, field, value, status)
-
-            override fun onCharacteristicRead(gatt: BluetoothGatt, field: BluetoothGattCharacteristic,
-                                              status: Int) = decode(gatt, field, field.value ?: byteArrayOf(), status)
-        }
-        scan = object : ScanCallback() {
-            override fun onScanResult(type: Int, result: ScanResult) = synchronized(this@BleInvitation) {
-                if (!alive.get() || !connecting.compareAndSet(false, true)) return@synchronized
-                Log.d(TAG, "onScanResult: rssi=${result.rssi}")
-                runCatching { scanner?.stopScan(this) }
-                progress("Connecting to host", "Connecting to a nearby host…")
-                val device = result.device
-                postMain {
-                    if (gatt != null) return@postMain
-                    Log.d(TAG, "connectGatt: starting on main thread")
-                    try {
-                        val client = device.connectGatt(context, false, connection, BluetoothDevice.TRANSPORT_LE)
-                        if (client == null) {
-                            Log.w(TAG, "connectGatt: returned null")
-                            fail("Bluetooth connection could not start.")
-                        } else {
-                            gatt = client
-                        }
-                    } catch (e: RuntimeException) {
-                        Log.w(TAG, "connectGatt: threw", e)
-                        fail("Could not connect over Bluetooth")
-                    }
-                }
-            }
-
-            override fun onScanFailed(code: Int) {
-                Log.w(TAG, "onScanFailed: code=$code")
-                fail("Bluetooth discovery failed ($code)")
-            }
-        }
-        Log.d(TAG, "join: starting BLE scan")
-        scanner?.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()),
-            ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
-        ProximityDiagnostics.role = "BLE guest"
-        progress("Scanning", "Looking for a nearby host…")
-    }
-
-    private fun resetDiagnostics() {
-        ProximityDiagnostics.lastHandshake = null
-        ProximityDiagnostics.lastError = null
+    init {
         ProximityDiagnostics.connected = false
-    }
-
-    private fun postMain(delayMs: Long = 0L, block: () -> Unit) {
-        if (!alive.get()) return
-        val runnable = Runnable {
-            synchronized(this@BleInvitation) {
-                if (!alive.get()) return@synchronized
-                block()
-            }
-        }
-        if (delayMs > 0L) mainHandler.postDelayed(runnable, delayMs) else mainHandler.post(runnable)
-    }
-
-    private fun cancelAdvertiseRestart() {
-        advertiseRestartRunnable?.let { mainHandler.removeCallbacks(it) }
-        advertiseRestartRunnable = null
-    }
-
-    private fun scheduleAdvertiseRestart(invite: ClipInvitation) {
-        cancelAdvertiseRestart()
-        val runnable = Runnable {
-            synchronized(this@BleInvitation) {
-                advertiseRestartRunnable = null
-                if (!alive.get()) return@synchronized
-                startHostAdvertising(invite)
-            }
-        }
-        advertiseRestartRunnable = runnable
-        mainHandler.postDelayed(runnable, RESTART_ADVERTISE_DELAY_MS)
-    }
-
-    private fun startHostAdvertising(invite: ClipInvitation) {
-        if (!alive.get()) return
-        if (System.currentTimeMillis() >= invite.expiresAt) {
-            fail("Bluetooth invitation expired. Create a new invitation.")
-            return
-        }
-        if (!context.isBleRadioOn()) {
-            fail("Bluetooth is off or unavailable.")
-            return
-        }
-        advertise?.let { runCatching { advertiser?.stopAdvertising(it) } }
-        advertise = null
-        val callback = object : AdvertiseCallback() {
-            override fun onStartSuccess(settings: AdvertiseSettings?) = synchronized(this@BleInvitation) {
-                if (!alive.get() || advertise !== this) return@synchronized
-                Log.d(TAG, "onStartSuccess: advertising active")
-                progress("Advertising", "Hosting nearby over Bluetooth.")
-            }
-
-            override fun onStartFailure(code: Int) = synchronized(this@BleInvitation) {
-                if (!alive.get() || advertise !== this) return@synchronized
-                Log.w(TAG, "onStartFailure: code=$code")
-                fail("Bluetooth advertising failed ($code)")
-            }
-        }
-        advertise = callback
-        ProximityDiagnostics.stage = "Starting advertising"
-        Log.d(TAG, "host: starting advertising")
-        runCatching {
-            advertiser?.startAdvertising(AdvertiseSettings.Builder().setConnectable(true)
-                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(),
-                AdvertiseData.Builder().addServiceUuid(ParcelUuid(SERVICE)).build(), callback)
-        }.onFailure {
-            Log.w(TAG, "host: startAdvertising threw", it)
-            fail("Bluetooth advertising unavailable")
+        attempt.own("pending callbacks") {
+            main.removeCallbacksAndMessages(null)
+            ProximityDiagnostics.connected = false
+            ProximityDiagnostics.role = "idle"
         }
     }
 
-    private fun refreshGattCache(link: BluetoothGatt): Boolean = runCatching {
-        val method = link.javaClass.getMethod("refresh")
-        method.invoke(link) as? Boolean ?: false
-    }.onFailure {
-        Log.d(TAG, "BluetoothGatt.refresh() unavailable: ${it.javaClass.simpleName}")
-    }.getOrDefault(false)
+    private fun record(message: String) = ProximityDiagnostics.record("#${attempt.generation} $message")
 
-    private fun progress(stage: String, message: String) {
-        ProximityDiagnostics.stage = stage
+    private fun progress(next: String, message: String) {
+        stage = next
+        ProximityDiagnostics.stage = next
+        record(next)
         notice(message)
     }
 
-    @Synchronized
-    private fun fail(message: String) {
-        if (!alive.get()) return
+    private fun enqueue(action: () -> Unit) {
+        main.post {
+            if (attempt.isCurrent) {
+                try {
+                    action()
+                } catch (error: RuntimeException) {
+                    fail("$stage threw ${error.javaClass.simpleName}.", error !is SecurityException)
+                }
+            }
+        }
+    }
+
+    private fun fail(message: String, retryable: Boolean = true) {
+        if (!attempt.isCurrent) return
+        record("failed at $stage | $message")
         ProximityDiagnostics.lastError = message
         close()
-        failed(message)
+        failed(BleFailure(message, retryable))
     }
 
-    @Synchronized
-    override fun close() {
-        if (!alive.getAndSet(false)) return
-        Log.d(TAG, "close: tearing down role=${ProximityDiagnostics.role}")
-        cancelAdvertiseRestart()
-        mainHandler.removeCallbacksAndMessages(null)
-        scan?.let { runCatching { scanner?.stopScan(it) } }
-        advertise?.let { runCatching { advertiser?.stopAdvertising(it) } }
-        val currentGatt = gatt
-        gatt = null
-        runCatching { currentGatt?.disconnect() }
-        runCatching { currentGatt?.close() }
-        val currentServer = server
-        server = null
-        runCatching { currentServer?.close() }
-        ProximityDiagnostics.connected = false
-        ProximityDiagnostics.role = "idle"
+    fun host(invite: ClipInvitation, ready: () -> Unit) {
+        ProximityDiagnostics.role = "BLE host"
+        record(ProximityDiagnostics.environment(context))
+        if (System.currentTimeMillis() >= invite.expiresAt) {
+            fail("Bluetooth invitation expired. Create a new invitation.", false)
+            return
+        }
+        enqueue {
+            progress("Acquire advertiser", "Preparing Bluetooth host…")
+            val advertiser = manager?.adapter?.bluetoothLeAdvertiser
+            if (advertiser == null) {
+                fail("Android did not provide a BLE advertiser. Try joining as guest if this phone cannot host.")
+                return@enqueue
+            }
+            registerHost(invite, advertiser, ready)
+        }
     }
 
-    private companion object {
-        const val TAG = "BleInvitation"
-        const val DISCOVERY_DELAY_MS = 200L
-        const val READ_DELAY_MS = 50L
-        const val RESTART_ADVERTISE_DELAY_MS = 150L
-        val SERVICE: UUID = UUID.fromString("cda5276e-aaa9-4c0e-bb4d-6d63ed9bca98")
-        val CHARACTERISTIC: UUID = UUID.fromString("22c02d59-03a5-4715-aecd-9c75c1239e1d")
+    private fun registerHost(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, ready: () -> Unit) {
+        progress("Open GATT server", "Preparing Bluetooth host…")
+        val peers = mutableSetOf<BluetoothDevice>()
+        var server: BluetoothGattServer? = null
+        val callbacks = object : BluetoothGattServerCallback() {
+            override fun onServiceAdded(status: Int, added: BluetoothGattService) = enqueue {
+                record("onServiceAdded status=$status expectedService=${added.uuid == SERVICE}")
+                val registered = status == BluetoothGatt.GATT_SUCCESS && added.uuid == SERVICE
+                if (!hostStartup.serviceResult(registered)) return@enqueue
+                if (!registered)
+                    fail("Bluetooth GATT registration failed (status $status).")
+                else startAdvertising(invite, advertiser, ready)
+            }
+
+            override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = enqueue {
+                if (newState == BluetoothProfile.STATE_CONNECTED) peers.add(device)
+                if (newState == BluetoothProfile.STATE_DISCONNECTED) peers.remove(device)
+                ProximityDiagnostics.connected = peers.isNotEmpty()
+                record("host onConnectionStateChange status=$status state=$newState peers=${peers.size}")
+                // The legacy advertiser stays registered until explicitly stopped. A disconnect
+                // alone is no reason to replace its callback or register another advertiser.
+            }
+
+            override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
+                                                      requested: BluetoothGattCharacteristic) = enqueue {
+                val unlocked = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false
+                val valid = requested.uuid == CHARACTERISTIC && offset == 0
+                val fresh = System.currentTimeMillis() < invite.expiresAt
+                val allowed = hostStartup.isReady && unlocked && valid && fresh
+                val status = when {
+                    allowed -> BluetoothGatt.GATT_SUCCESS
+                    offset != 0 -> BluetoothGatt.GATT_INVALID_OFFSET
+                    else -> BluetoothGatt.GATT_FAILURE
+                }
+                val sent = server?.sendResponse(device, requestId, status, offset,
+                    if (allowed) invite.code.toByteArray(Charsets.US_ASCII) else null)
+                record("host read status=$status returned=$sent offset=$offset unlocked=$unlocked validUuid=${requested.uuid == CHARACTERISTIC} fresh=$fresh")
+                if (allowed && sent == true) ProximityDiagnostics.lastHandshake = "BLE token served"
+            }
+        }
+        val opened = manager?.openGattServer(context, callbacks)
+        record("openGattServer returned ${if (opened == null) "null" else "server"}")
+        if (opened == null) {
+            fail("Android could not open a Bluetooth GATT server.")
+            return
+        }
+        server = opened
+        attempt.own("GATT server close") { server = null; opened.close() }
+        attempt.own("GATT server clear services") { opened.clearServices() }
+        attempt.own("GATT server disconnect peers") {
+            var failure: RuntimeException? = null
+            peers.forEach { peer ->
+                try { opened.cancelConnection(peer) } catch (error: RuntimeException) { failure = error }
+            }
+            peers.clear()
+            failure?.let { throw it }
+        }
+        progress("Register GATT service", "Registering Bluetooth invitation…")
+        val service = BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
+            addCharacteristic(BluetoothGattCharacteristic(CHARACTERISTIC,
+                BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ))
+        }
+        val accepted = opened.addService(service)
+        record("addService returned $accepted")
+        if (!accepted) fail("Android rejected Bluetooth service registration.")
+    }
+
+    private fun startAdvertising(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, ready: () -> Unit) {
+        if (System.currentTimeMillis() >= invite.expiresAt) {
+            fail("Bluetooth invitation expired. Create a new invitation.", false)
+            return
+        }
+        progress("Start legacy advertising", "Starting Bluetooth advertising…")
+        val callback = object : AdvertiseCallback() {
+            override fun onStartSuccess(settings: AdvertiseSettings?) = enqueue {
+                if (!hostStartup.advertisingResult(true)) return@enqueue
+                record("onStartSuccess mode=${settings?.mode} connectable=${settings?.isConnectable}")
+                progress("Advertising", "Hosting nearby over Bluetooth.")
+                ready()
+            }
+
+            override fun onStartFailure(code: Int) = enqueue {
+                record("onStartFailure advertiseCode=$code")
+                if (!hostStartup.advertisingResult(false)) return@enqueue
+                fail("Bluetooth advertising failed (code $code).",
+                    code == ADVERTISE_FAILED_TOO_MANY_ADVERTISERS || code == ADVERTISE_FAILED_INTERNAL_ERROR ||
+                        code == ADVERTISE_FAILED_ALREADY_STARTED)
+            }
+        }
+        // One 128-bit UUID (18 bytes with AD header), plus 3 bytes for legacy flags.
+        val payload = AdvertiseData.Builder().addServiceUuid(ParcelUuid(SERVICE))
+            .setIncludeDeviceName(false).setIncludeTxPowerLevel(false).build()
+        attempt.own("advertising callback") { advertiser.stopAdvertising(callback) }
+        advertiser.startAdvertising(AdvertiseSettings.Builder().setConnectable(true)
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(), payload, callback)
+    }
+
+    fun join(deliver: (String) -> Unit) {
+        ProximityDiagnostics.role = "BLE guest"
+        record(ProximityDiagnostics.environment(context))
+        enqueue {
+            progress("Acquire scanner", "Preparing Bluetooth discovery…")
+            val scanner = manager?.adapter?.bluetoothLeScanner
+            if (scanner == null) {
+                fail("Android did not provide a BLE scanner.")
+                return@enqueue
+            }
+            if (!scanBudget.take(SystemClock.elapsedRealtime())) {
+                fail("Bluetooth scans started too often. Wait up to 30 seconds before trying again.", false)
+                return@enqueue
+            }
+            val callback = object : ScanCallback() {
+                override fun onScanResult(type: Int, result: ScanResult) = enqueue {
+                    if (stage != "Scanning") return@enqueue
+                    record("scan matched service")
+                    attempt.release("scan callback")
+                    connect(result.device, deliver)
+                }
+
+                override fun onScanFailed(code: Int) = enqueue {
+                    if (stage != "Scanning") return@enqueue
+                    record("onScanFailed scanCode=$code")
+                    fail(if (code == SCAN_FAILED_SCANNING_TOO_FREQUENTLY) "Android throttled Bluetooth scans. Wait 30 seconds and retry."
+                        else "Bluetooth discovery failed (code $code).",
+                        code == SCAN_FAILED_APPLICATION_REGISTRATION_FAILED || code == SCAN_FAILED_INTERNAL_ERROR)
+                }
+            }
+            progress("Scanning", "Looking for a nearby host…")
+            attempt.own("scan callback") { scanner.stopScan(callback) }
+            scanner.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE)).build()),
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun connect(device: BluetoothDevice, deliver: (String) -> Unit) {
+        progress("Connect GATT client", "Connecting to a nearby host…")
+        var client: BluetoothGatt? = null
+        val callback = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(link: BluetoothGatt, status: Int, state: Int) = enqueue {
+                if (client !== link) return@enqueue
+                record("guest onConnectionStateChange status=$status state=$state")
+                if (status != BluetoothGatt.GATT_SUCCESS || state == BluetoothProfile.STATE_DISCONNECTED) {
+                    fail("Bluetooth link ended (status $status).")
+                } else if (state == BluetoothProfile.STATE_CONNECTED && stage == "Connect GATT client") {
+                    ProximityDiagnostics.connected = true
+                    progress("Discover GATT services", "Checking the nearby invitation…")
+                    val accepted = link.discoverServices()
+                    record("discoverServices returned $accepted")
+                    if (!accepted) fail("Bluetooth service discovery could not start.")
+                }
+            }
+
+            override fun onServicesDiscovered(link: BluetoothGatt, status: Int) = enqueue {
+                if (client !== link || stage != "Discover GATT services") return@enqueue
+                val field = link.getService(SERVICE)?.getCharacteristic(CHARACTERISTIC)
+                record("onServicesDiscovered status=$status expectedCharacteristic=${field != null}")
+                if (status != BluetoothGatt.GATT_SUCCESS || field == null) {
+                    fail("Bluetooth invitation characteristic unavailable (status $status).")
+                } else {
+                    progress("Read invitation", "Reading the nearby invitation…")
+                    val accepted = link.readCharacteristic(field)
+                    record("readCharacteristic returned $accepted")
+                    if (!accepted) fail("Bluetooth invitation read could not start.")
+                }
+            }
+
+            private fun decode(link: BluetoothGatt, field: BluetoothGattCharacteristic, bytes: ByteArray, status: Int) = enqueue {
+                if (client !== link || stage != "Read invitation") return@enqueue
+                val code = decodeBleToken(bytes)
+                record("onCharacteristicRead status=$status bytes=${bytes.size} validToken=${code != null}")
+                if (status == BluetoothGatt.GATT_SUCCESS && field.uuid == CHARACTERISTIC && code != null) {
+                    ProximityDiagnostics.lastHandshake = "BLE token received"
+                    progress("Token received", "Joining the nearby invitation…")
+                    attempt.close("token received")
+                    deliver(code)
+                } else fail("Bluetooth invitation read was invalid or expired (status $status).", false)
+            }
+
+            override fun onCharacteristicRead(gatt: BluetoothGatt, field: BluetoothGattCharacteristic,
+                                              value: ByteArray, status: Int) = decode(gatt, field, value.copyOf(), status)
+            override fun onCharacteristicRead(gatt: BluetoothGatt, field: BluetoothGattCharacteristic, status: Int) =
+                decode(gatt, field, field.value?.copyOf() ?: byteArrayOf(), status)
+        }
+        val opened = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+        record("connectGatt returned ${if (opened == null) "null" else "client"}")
+        if (opened == null) {
+            fail("Bluetooth connection could not start.")
+            return
+        }
+        client = opened
+        attempt.own("GATT client close") { client = null; opened.close() }
+        attempt.own("GATT client disconnect") { opened.disconnect() }
+    }
+
+    override fun close() { attempt.close("attempt ended") }
+
+    companion object {
+        private val SERVICE: UUID = UUID.fromString("cda5276e-aaa9-4c0e-bb4d-6d63ed9bca98")
+        private val CHARACTERISTIC: UUID = UUID.fromString("22c02d59-03a5-4715-aecd-9c75c1239e1d")
+        private val ownership = BleOwnership(ProximityDiagnostics::record)
+        private val scanBudget = BleScanBudget()
+
+        fun activeResources() = ownership.activeResources()
+
+        fun resetTransport() { ownership.reset() }
     }
 }

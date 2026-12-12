@@ -21,6 +21,7 @@ import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
 import com.cliperoo.app.data.*
 import com.cliperoo.app.nfc.rememberNfcNotice
+import com.cliperoo.app.nfc.ProximityDiagnostics
 import com.cliperoo.app.ui.components.*
 import com.cliperoo.app.ui.theme.CliperooColors
 import kotlinx.coroutines.launch
@@ -30,6 +31,15 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                onOpenArchive: () -> Unit,
                modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
+    LaunchedEffect(socialStatus.preview?.other != null, socialStatus.completed, socialStatus.syncing) {
+        val stage = when {
+            socialStatus.completed -> "exchange completed"
+            socialStatus.preview?.other != null -> "peer preview received"
+            socialStatus.syncing -> "sync reconnecting"
+            else -> return@LaunchedEffect
+        }
+        com.cliperoo.app.nfc.ProximityDiagnostics.record("Firebase $stage")
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Let’s CLIP", style = MaterialTheme.typography.headlineLarge)
         if (controller.social.mode == Mode.DEMO) {
@@ -71,8 +81,17 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
             if (socialStatus.syncing) Text("Reconnecting to your invitation…")
             if (socialStatus.code == null) {
                 SharingNote()
-                InviteRoles(enabled, { scope.launch { controller.session.create() } },
-                    { code -> scope.launch { controller.session.join(code) } })
+                InviteRoles(enabled, { scope.launch {
+                    ProximityDiagnostics.record("Firebase create requested")
+                    controller.session.create()
+                    val result = controller.session.state.value
+                    ProximityDiagnostics.firebase("create", result.code != null, result.error)
+                } }, { code -> scope.launch {
+                    ProximityDiagnostics.record("Firebase join requested")
+                    controller.session.join(code)
+                    val result = controller.session.state.value
+                    ProximityDiagnostics.firebase("join", result.code != null, result.error)
+                } })
             } else if (preview?.other != null) {
                 PeerConsent(preview.own, preview.other, preview.ownConfirmed, preview.otherConfirmed,
                     enabled && preview.invitation.expiresAt > System.currentTimeMillis(),
@@ -118,7 +137,11 @@ internal fun InviteRoles(enabled: Boolean, host: () -> Unit, join: (String) -> U
 private fun HostInvitation(invite: ClipInvitation) {
     var ble by remember(invite.code) { mutableStateOf(false) }
     val notice = rememberNfcNotice(invite.takeUnless { ble }, false) {}
-    Text(if (notice == null && !ble) "Ready for a tap" else "Invitation ready", style = MaterialTheme.typography.titleLarge)
+    Text(when {
+        ble -> "Bluetooth host"
+        notice == null -> "Ready for a tap"
+        else -> "Invitation created"
+    }, style = MaterialTheme.typography.titleLarge)
     if (!ble) Text(notice ?: "Ask your friend to choose Join by NFC. Hold the backs of your unlocked phones together.")
     BleTransport(invite, activeChanged = { ble = it }) {}
 }

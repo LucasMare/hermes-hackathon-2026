@@ -30,19 +30,22 @@ import kotlinx.coroutines.launch
     Text("Scanner available · ${scan && runCatching { adapter?.bluetoothLeScanner != null }.getOrDefault(false)}")
     Text("Advertiser available · ${advertise && runCatching { adapter?.bluetoothLeAdvertiser != null }.getOrDefault(false)}")
     var tick by remember { mutableIntStateOf(0) }
-    var attempt by remember { mutableIntStateOf(0) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     LaunchedEffect(Unit) {
         while (true) { kotlinx.coroutines.delay(750); tick++ }
     }
-    val observed = remember(tick) { listOf(ProximityDiagnostics.role, ProximityDiagnostics.nfcRole,
-        ProximityDiagnostics.connected.toString(), ProximityDiagnostics.lastHandshake.orEmpty(),
-        ProximityDiagnostics.lastError.orEmpty()) }
-    Text("NFC mode · ${observed[1]}")
-    Text("Role · ${observed[0]}")
-    Text("Connected · ${observed[2]}")
-    Text("Last transfer · ${observed[3].ifBlank { "none" }}")
-    Text("Last transport error · ${observed[4].ifBlank { "none" }}")
-    Text("Bluetooth stage · ${ProximityDiagnostics.stage}")
+    val report = remember(tick) { ProximityDiagnostics.report(context) }
+    Text("NFC mode · ${ProximityDiagnostics.nfcRole}")
+    Text("Role · ${ProximityDiagnostics.role}")
+    Text("Last transfer · ${ProximityDiagnostics.lastHandshake ?: "none"}")
+    Text("Last transport error · ${ProximityDiagnostics.lastError ?: "none"}")
+    TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(ProximityDiagnostics.report(context))) }) {
+        Text("Copy diagnostics")
+    }
+    TextButton(onClick = { ProximityDiagnostics.resetTransport(); tick++ }) { Text("Reset BLE transport") }
+    Text("Reset releases Cliperoo’s local Bluetooth resources. Cancel server invitation ends the Firebase exchange.")
+    Text(report.lineSequence().take(3).joinToString("\n"), style = MaterialTheme.typography.bodySmall)
+    Text(report.lineSequence().drop(3).toList().takeLast(10).joinToString("\n"), style = MaterialTheme.typography.bodySmall)
     state.error?.let { Text("Invitation sync · $it") }
     Text("Invitation expires · ${state.preview?.invitation?.expiresAt ?: "none"}")
     if (state.code != null && !state.completed) {
@@ -54,19 +57,21 @@ import kotlinx.coroutines.launch
         val preview = state.preview
         if (state.code == null || (preview != null && preview.other == null)) {
             Text("Bluetooth testing uses the real local radio. Any resulting consent remains in Let’s CLIP.")
-            key(attempt) {
-                BleTransport(preview?.invitation, activeChanged = {}) { code ->
-                    scope.launch { controller.session.join(code) }
+            BleTransport(preview?.invitation, activeChanged = {}) { code ->
+                scope.launch {
+                    ProximityDiagnostics.record("Firebase join requested (Developer Tools)")
+                    controller.session.join(code)
+                    val result = controller.session.state.value
+                    ProximityDiagnostics.firebase("join", result.code != null, result.error)
                 }
             }
-            TextButton(onClick = {
-                attempt++
-                ProximityDiagnostics.lastHandshake = null
-                ProximityDiagnostics.lastError = null
-                tick++
-            }) { Text("Reset local discovery and diagnostics") }
         }
-        if (state.code == null) TextButton(onClick = { scope.launch { controller.session.create() } }) {
+        if (state.code == null) TextButton(onClick = { scope.launch {
+            ProximityDiagnostics.record("Firebase create requested (Developer Tools)")
+            controller.session.create()
+            val result = controller.session.state.value
+            ProximityDiagnostics.firebase("create", result.code != null, result.error)
+        } }) {
             Text("Create real Bluetooth test invitation")
         }
     }
