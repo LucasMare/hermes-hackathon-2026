@@ -1,0 +1,11 @@
+<resources>
+    <color name="cliperoo_startup_background">#F6E6CA</color>
+    <style name="Theme.Cliperoo.Window" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/cliperoo_startup_background</item>
+        <item name="android:statusBarColor">@color/cliperoo_startup_background</item>
+        <item name="android:navigationBarColor">@color/cliperoo_startup_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="Theme.Cliperoo.Starting" parent="Theme.Cliperoo.Window" />
+</resources>

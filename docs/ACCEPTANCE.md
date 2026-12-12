@@ -1,6 +1,18 @@
 # Release gates
 
-Use the [V4 handoff](HANDOFF.md#v4-release-candidate) for the latest evidence and outstanding release gates. The original integration baseline is recorded below.
+Use the [V4.2 handoff](HANDOFF.md#v42--ui-polish-and-quality-of-life) for the latest evidence and outstanding release gates.
+
+## V4.2 device acceptance
+
+- Cold-launch Cliperoo and verify the supplied logo appears. Leave for another app, then resume Cliperoo and verify the same desk returns directly.
+- Open the tray and compare the sheet edges and a sticker above the tray while expanding and collapsing it. Cancel Remove all once. Confirm it, then use Discard and Don’t save to restore the placements. Verify the received-sticker picker and an existing memory still contain their assets.
+- With both phones running V4.2 against compatible Firebase rules, use different Clipper materials and different device sizes. Compare each owner's desk to the same frozen Paper in CLIP and Archive, including its proportions, stickers and Clipper expression. Confirm, change each owner's live material, and reopen both memories.
+
+## V4.1 paired device acceptance
+
+- Install the same LIVE build on both phones and use a backend with the V4.1 rules and indexes. With Bluetooth on, press Clip-it on both phones and hold them near each other. Complete one exchange without offers and another with offers. On each phone, expand both Papers and close with Back. Verify the offers and confirmations remain in place. Change an offer after the first confirmation, then confirm again on both phones and open both Archives.
+- Repeat with Bluetooth off and NFC on. Hold the backs together for several seconds to give the automatic reader and card slots time to align. Verify Cancel stops discovery, then start again. With three phones, match the displayed nearby labels before selecting. Record the resulting phone roles from Developer Tools and repeat the historical Nothing-to-Samsung GATT read in both directions.
+- Make two Papers with more than 20 placements, including repeated photos, and complete a CLIP. Reopen the frozen Papers after editing the originals. Check photos and received stickers still render and the notebook bounds stay fixed when the editor tray opens. Test the desk, cabinet, meeting and Settings transitions with reduced motion enabled and disabled.
 
 ## V4 device acceptance
 

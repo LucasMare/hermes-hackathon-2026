@@ -12,8 +12,6 @@ import com.cliperoo.app.ui.theme.DeskIvory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,9 +21,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
 import com.cliperoo.app.ui.components.*
 import com.cliperoo.app.ui.theme.CliperooColors
@@ -33,25 +33,30 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun FrozenPaper(snapshot: PaperSnapshot, height: Int = 330, historical: Boolean = false) {
+internal fun FrozenPaper(
+    snapshot: PaperSnapshot, height: Dp = 330.dp, historical: Boolean = false, modifier: Modifier = Modifier
+) {
     MountedPaper(snapshot.paper, snapshot.name, snapshot.finish ?: PaperFinish.SMOOTH,
-        maxHeight = height.dp, showClipper = snapshot.finish != null,
-        legacySeal = snapshot.signature.takeIf { historical && it != NO_LEGACY_SEAL })
+        maxHeight = height, modifier = modifier, showClipper = snapshot.finish != null,
+        geometry = snapshot.appearance?.geometry,
+        clipperMaterial = snapshot.appearance?.material ?: ClipperMaterial.PLASTIC,
+        legacySeal = snapshot.signature.takeIf { historical && it != NO_LEGACY_SEAL }, notebook = true)
 }
 
 @Composable
 fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatus, onSignIn: () -> Unit,
-                  onRefreshArchive: () -> Unit, onOpenClip: () -> Unit, modifier: Modifier = Modifier) {
+                  onRefreshArchive: () -> Unit, onOpenClip: () -> Unit, modifier: Modifier = Modifier, active: Boolean = true) {
     var folder by rememberSaveable(state.profile.id) { mutableStateOf<String?>(null) }
     var search by rememberSaveable(state.profile.id) { mutableStateOf("") }
     var inspected by rememberSaveable(state.profile.id) { mutableStateOf<String?>(null) }
     var own by rememberSaveable(state.profile.id) { mutableStateOf(false) }
+    var memoryOrigin by remember(state.profile.id) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     val folders = remember(state.archive) { state.archive.sortedByDescending { it.createdAt }.groupBy { it.other.userId } }
     val results = remember(folders, search) { folders.filterValues {
         archiveFolderMatches(it.first().other.name, search)
     }.entries.toList() }
     val events = folders[folder].orEmpty()
-    BackHandler(folder != null && inspected == null) { folder = null }
+    BackHandler(active && folder != null && inspected == null) { folder = null }
     Column(modifier.fillMaxSize().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (folder == null) {
             OutlinedTextField(
@@ -85,8 +90,9 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
         if (socialMode == Mode.LIVE && !socialStatus.signedIn) {
             Button(onClick = onSignIn, enabled = !socialStatus.loading) { Text("Sign in to load Archive") }
         }
-        if (socialMode == Mode.LIVE && socialStatus.error != null) {
-            Text(socialStatus.error, Modifier.padding(horizontal = 22.dp), color = DeskIvory)
+        val archiveError = if (socialStatus.signedIn) socialStatus.archiveError else socialStatus.error
+        if (socialMode == Mode.LIVE && archiveError != null) {
+            Text(archiveError, Modifier.padding(horizontal = 22.dp), color = DeskIvory)
             TextButton(onClick = onRefreshArchive,
                 colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text("Try sync again") }
         }
@@ -98,7 +104,7 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
             ) {
                 if (folders.isEmpty()) item {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(if (socialStatus.loading) "Opening Archive…" else "Your first CLIP will start a folder here.",
+                        Text(if (socialStatus.loading || socialStatus.archiveLoading) "Opening Archive…" else "Your first CLIP will start a folder here.",
                             color = DeskIvory)
                         TextButton(onClick = onOpenClip,
                             colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text("Let’s CLIP together") }
@@ -114,11 +120,14 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(events, key = { it.id }) { event ->
+                    var anchor by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
                     Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open historical Paper") {
+                        memoryOrigin = anchor
                         own = false
                         inspected = event.id
                     }) {
-                        FrozenPaper(event.other, 220, historical = true)
+                        FrozenPaper(event.other, 220.dp, historical = true,
+                            modifier = Modifier.onGloballyPositioned { anchor = it.boundsInWindow() })
                         Text(date(event), Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp),
                             color = DeskIvory, style = MaterialTheme.typography.labelLarge)
                     }
@@ -126,19 +135,15 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
             }
         }
     }
-    events.find { it.id == inspected }?.let { event ->
-        Dialog(onDismissRequest = { inspected = null }) {
-            Surface(color = CliperooColors.DeskBackground) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    Text(date(event), style = MaterialTheme.typography.labelLarge)
-                    val sheet = if (own) event.own else event.other
-                    Text(sheet.name.ifBlank { if (own) "My Paper" else "Friend" }, style = MaterialTheme.typography.titleLarge)
-                    FrozenPaper(sheet, 390, historical = true)
-                    TextButton(onClick = { own = !own }) { Text(if (own) "View friend’s Paper" else "View my Paper") }
-                    TextButton(onClick = { inspected = null }) { Text("Close Paper") }
-                }
-            }
-        }
+    events.find { active && it.id == inspected }?.let { event ->
+        val sheet = if (own) event.own else event.other
+        ExpandedPaperViewer(
+            PaperViewRequest(sheet, sheet.name.ifBlank { if (own) "My Paper" else "Friend" }, memoryOrigin, date(event)),
+            historical = true,
+            alternateLabel = if (own) "View friend’s Paper" else "View my Paper",
+            alternate = { own = !own },
+            close = { inspected = null }
+        )
     }
 }
 

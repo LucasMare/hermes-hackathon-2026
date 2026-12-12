@@ -27,7 +27,7 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 internal fun rememberNfcNotice(host: ClipInvitation?, reading: Boolean, onToken: (String) -> Unit): String? {
     val context = LocalContext.current
     val activity = remember(context) { context.activity() }
-    val adapter = remember(context) { NfcAdapter.getDefaultAdapter(context) }
+    val adapter = remember(context) { NfcAdapter.getDefaultAdapter(context.applicationContext) }
     val callback by rememberUpdatedState(onToken)
     var notice by remember(host, reading) { mutableStateOf<String?>(null) }
     var radioEnabled by remember(adapter) { mutableStateOf(adapter?.isEnabled == true) }
@@ -49,7 +49,7 @@ internal fun rememberNfcNotice(host: ClipInvitation?, reading: Boolean, onToken:
         notice = when {
             activity == null || adapter == null -> "NFC unavailable. Use Bluetooth."
             !radioEnabled -> "NFC is off. Enable it in Android Settings or use Bluetooth."
-            host != null && !context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION) ->
+            host != null && !context.applicationContext.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION) ->
                 "This phone cannot host by NFC. Use Bluetooth."
             else -> null
         }

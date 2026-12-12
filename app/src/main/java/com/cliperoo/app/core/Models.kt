@@ -4,16 +4,14 @@ import java.util.UUID
 
 enum class ClipperMood { HAPPY, RESTLESS, FRUSTRATED, EXHAUSTED }
 enum class Mode { DEMO, LIVE }
+internal val stickerScaleRange = .5f..2.5f
 data class Sticker(val id: String, val x: Float, val y: Float, val rotation: Float = 0f, val scale: Float = 1f)
 data class Paper(
     val style: String = "cream",
     val stickers: List<Sticker> = emptyList(),
     val photos: List<PhotoSticker> = emptyList(),
     val baseColor: String? = null
-) {
-    init { require(photos.size <= PhotoSticker.MAX_COUNT) }
-    val full get() = stickers.size + photos.size >= 8
-}
+)
 val paperDesigns = listOf("classic", "notebook", "grid", "dotted", "vintage", "blueprint")
 internal fun String?.validPaperColor(): String? = this?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }
 
@@ -39,9 +37,33 @@ enum class PaperFinish(val crease: Float, val expression: ClipperMood) {
         fun read(value: String?) = entries.firstOrNull { it.name == value }
     }
 }
+/** The source notebook's logical dp dimensions, independent of the viewing device. */
+data class PaperGeometry(val width: Int, val height: Int) {
+    init { require(width in 1..550 && height in 80..940) }
+    companion object {
+        internal fun read(width: Long?, height: Long?): PaperGeometry? =
+            if (width in 1L..550L && height in 80L..940L)
+                PaperGeometry(checkNotNull(width).toInt(), checkNotNull(height).toInt())
+            else null
+    }
+}
+
+enum class ClipperMaterial(val wireId: String, val title: String) {
+    PLASTIC("plastic", "Plastic Clipper"),
+    WOODEN("wood", "Wooden Clipper");
+
+    val alternative get() = if (this == PLASTIC) WOODEN else PLASTIC
+
+    companion object {
+        internal fun read(id: String?) = entries.firstOrNull { it.wireId == id }
+    }
+}
+
+data class PaperAppearance(val geometry: PaperGeometry, val material: ClipperMaterial? = null)
+
 data class PaperSnapshot(
     val userId: String, val name: String, val signature: String, val paper: Paper,
-    val finish: PaperFinish? = null, val gift: StickerGift? = null
+    val finish: PaperFinish? = null, val gift: StickerGift? = null, val appearance: PaperAppearance? = null
 )
 
 const val NO_LEGACY_SEAL = "none"
@@ -56,7 +78,7 @@ data class StickerGift(val kind: Kind, val index: Int) {
     companion object {
         fun read(kind: String?, index: Int?): StickerGift? {
             val parsedKind = Kind.entries.firstOrNull { it.name == kind } ?: return null
-            return index?.takeIf { it in 0..7 }?.let { StickerGift(parsedKind, it) }
+            return index?.takeIf { it in 0 until PaperCapacity.MAX_PLACEMENTS }?.let { StickerGift(parsedKind, it) }
         }
     }
 }

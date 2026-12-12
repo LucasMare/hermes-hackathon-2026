@@ -13,7 +13,11 @@ import com.cliperoo.app.ui.theme.DeskInk
 import com.cliperoo.app.ui.theme.DeskIvory
 import com.cliperoo.app.ui.theme.DeskOrange
 import com.cliperoo.app.ui.theme.woodDesk
+import com.cliperoo.app.ui.theme.stationeryPanel
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.SideEffect
+import com.cliperoo.app.ui.components.notebookGeometry
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +66,7 @@ import com.cliperoo.app.ui.screens.OnboardingScreen
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.CliperooTheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 private enum class CliperooTab(val label: String) {
     HOME("My Paper"),
@@ -148,6 +153,12 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                     clipReturn = if (activeTab == CliperooTab.ARCHIVE) CliperooTab.ARCHIVE else CliperooTab.HOME
                 }
                 currentTab = target.name
+                if (activeTab == CliperooTab.CLIP && target != CliperooTab.CLIP) scope.launch {
+                    val current = controller.session.state.first { !it.loading }
+                    if (currentTab != CliperooTab.CLIP.name && current.code != null &&
+                        !current.completed && current.preview?.other == null)
+                        controller.session.cancel(notify = false, onlyOpen = true)
+                }
             }
 
             fun requestTabChange(target: CliperooTab) {
@@ -215,82 +226,95 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                     }
                 }
             ) { padding ->
-                val notebook = activeTab == CliperooTab.HOME
-                val cabinet = activeTab == CliperooTab.ARCHIVE
-                Box(Modifier.fillMaxSize().then(if (notebook || cabinet) Modifier.woodDesk() else Modifier).padding(padding),
+                BoxWithConstraints(Modifier.fillMaxSize().woodDesk().padding(padding),
                     contentAlignment = Alignment.TopCenter) {
-                    if (notebook) {
-                        HomeScreen(state, draft, socialStatus, controller, onSignIn = ::signInAndLoadArchive,
-                            onSave = { savePaper { controller.discardPaperEdit() } },
-                            onCancel = { requestTabChange(CliperooTab.HOME) },
-                            onSettings = { requestTabChange(CliperooTab.APPS) },
-                            onClip = { requestTabChange(CliperooTab.CLIP) },
-                            modeLabel = listOfNotNull(
-                                "Demo habits".takeIf { controller.wellbeing.mode == Mode.DEMO },
-                                "Demo CLIP".takeIf { !isLiveSocial }
-                            ).joinToString(" · ").ifBlank { null })
-                    } else if (cabinet) {
-                        ArchiveScreen(
-                            state = state,
-                            socialMode = controller.social.mode,
-                            socialStatus = socialStatus,
-                            onSignIn = ::signInAndLoadArchive,
-                            onRefreshArchive = {
-                                scope.launch {
-                                    if (!controller.session.state.value.signedIn) controller.session.signIn()
-                                    if (controller.session.state.value.signedIn) controller.session.refreshArchive()
-                                }
-                            },
-                            onOpenClip = { requestTabChange(CliperooTab.CLIP) }
-                        )
-                    } else Column(
-                        modifier = Modifier
-                            .widthIn(max = 600.dp)
-                            .fillMaxSize()
-                            .verticalScroll(key(activeTab) { rememberScrollState() })
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        // Masthead and contextual navigation
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    val geometry = notebookGeometry(maxWidth, maxHeight)
+                    SideEffect { controller.setPaperGeometry(geometry) }
+                    RoomCamera(activeTab, view = { scene ->
+                        when (scene) {
+                            CliperooTab.HOME -> RoomView.DESK
+                            CliperooTab.ARCHIVE -> RoomView.CABINET
+                            CliperooTab.CLIP -> RoomView.MEETING
+                            else -> RoomView.PANEL
+                        }
+                    }) { scene, active ->
+                        val notebook = scene == CliperooTab.HOME
+                        val cabinet = scene == CliperooTab.ARCHIVE
+                        if (notebook) {
+                            HomeScreen(state, draft, socialStatus, controller, geometry, onSignIn = ::signInAndLoadArchive,
+                                onSave = { savePaper { controller.discardPaperEdit() } },
+                                onCancel = { requestTabChange(CliperooTab.HOME) },
+                                onSettings = { requestTabChange(CliperooTab.APPS) },
+                                onClip = { requestTabChange(CliperooTab.CLIP) },
+                                modeLabel = listOfNotNull(
+                                    "Demo habits".takeIf { controller.wellbeing.mode == Mode.DEMO },
+                                    "Demo CLIP".takeIf { !isLiveSocial }
+                                ).joinToString(" · ").ifBlank { null })
+                        } else if (cabinet) {
+                            ArchiveScreen(
+                                state = state,
+                                socialMode = controller.social.mode,
+                                socialStatus = socialStatus,
+                                onSignIn = ::signInAndLoadArchive,
+                                onRefreshArchive = {
+                                    scope.launch {
+                                        if (!controller.session.state.value.signedIn) controller.session.signIn()
+                                        if (controller.session.state.value.signedIn) controller.session.refreshArchive()
+                                    }
+                                },
+                                onOpenClip = { requestTabChange(CliperooTab.CLIP) },
+                                active = active
+                            )
+                        } else Column(
+                            modifier = Modifier
+                                .widthIn(max = 600.dp)
+                                .fillMaxSize()
+                                .padding(horizontal = 15.dp, vertical = 13.dp)
+                                .stationeryPanel()
+                                .verticalScroll(key(scene) { rememberScrollState() })
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Text("cliperoo.", style = MaterialTheme.typography.titleLarge)
-                            if (activeTab == CliperooTab.APPS) {
+                            if (scene == CliperooTab.APPS) Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                SettingsTitle { requestTabChange(CliperooTab.DEVELOPER) }
                                 TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
                             }
-                        }
 
-                        if (activeTab == CliperooTab.APPS || controller.wellbeing.mode == Mode.DEMO || !isLiveSocial) {
-                            Text(
-                                listOf(
-                                    if (controller.wellbeing.mode == Mode.DEMO) "Demo habits" else "Live habits",
-                                    if (!isLiveSocial) "Demo CLIP" else "Live CLIP"
-                                ).joinToString("   ·   "),
-                                style = MaterialTheme.typography.labelMedium, color = CliperooColors.MutedInk
-                            )
-                        }
+                            if (scene == CliperooTab.APPS || controller.wellbeing.mode == Mode.DEMO || !isLiveSocial) {
+                                Text(
+                                    listOf(
+                                        if (controller.wellbeing.mode == Mode.DEMO) "Demo habits" else "Live habits",
+                                        if (!isLiveSocial) "Demo CLIP" else "Live CLIP"
+                                    ).joinToString("   ·   "),
+                                    style = MaterialTheme.typography.labelMedium, color = CliperooColors.MutedInk
+                                )
+                            }
 
-                        key(activeTab) {
-                            val tab = activeTab
-                            when (tab) {
-                                CliperooTab.HOME -> Unit
-                                CliperooTab.CLIP -> ClipScreen(
-                                    state = state,
-                                    socialStatus = socialStatus,
-                                    controller = controller,
-                                    onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) }
-                                )
-                                CliperooTab.ARCHIVE -> Unit
-                                CliperooTab.DEVELOPER -> DeveloperTools(controller) { requestTabChange(CliperooTab.APPS) }
-                                CliperooTab.APPS -> AppsScreen(
-                                    onDeveloper = { requestTabChange(CliperooTab.DEVELOPER) },
-                                    onPrivacy = { showOnboarding = true },
-                                    state = state,
-                                    controller = controller
-                                )
+                            key(scene) {
+                                val tab = scene
+                                when (tab) {
+                                    CliperooTab.HOME -> Unit
+                                    CliperooTab.CLIP -> ClipScreen(
+                                        state = state,
+                                        socialStatus = socialStatus,
+                                        controller = controller,
+                                        onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) },
+                                        onClose = { requestTabChange(clipReturn) },
+                                        active = active
+                                    )
+                                    CliperooTab.ARCHIVE -> Unit
+                                    CliperooTab.DEVELOPER -> DeveloperTools(controller) { requestTabChange(CliperooTab.APPS) }
+                                    CliperooTab.APPS -> AppsScreen(
+                                        onDeveloper = { requestTabChange(CliperooTab.DEVELOPER) },
+                                        onPrivacy = { showOnboarding = true },
+                                        state = state,
+                                        controller = controller
+                                    )
+                                }
                             }
                         }
                     }

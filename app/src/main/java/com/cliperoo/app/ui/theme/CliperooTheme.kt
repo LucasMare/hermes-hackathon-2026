@@ -49,21 +49,21 @@ object CliperooColors {
 }
 
 private val CliperooColorScheme = lightColorScheme(
-    primary = CliperooColors.SagePrimary,
+    primary = StationeryBrown,
     onPrimary = Color(0xFFFFFDF8),
-    primaryContainer = CliperooColors.SageSoft,
+    primaryContainer = StationeryLinen,
     onPrimaryContainer = CliperooColors.ForestInk,
     secondary = CliperooColors.Terracotta,
     onSecondary = Color(0xFFFFFDF8),
     secondaryContainer = CliperooColors.TerracottaWash,
     onSecondaryContainer = CliperooColors.ForestInk,
     background = CliperooColors.DeskBackground,
-    onBackground = CliperooColors.ForestInk,
-    surface = CliperooColors.DeskSurface,
-    onSurface = CliperooColors.ForestInk,
-    surfaceVariant = Color(0xFFEDE4D3),
+    onBackground = DeskInk,
+    surface = DeskIvory,
+    onSurface = DeskInk,
+    surfaceVariant = StationeryLinen,
     onSurfaceVariant = CliperooColors.MutedInk,
-    outline = CliperooColors.DeskBorder,
+    outline = Color(0xFF99765B),
     outlineVariant = Color(0xFFEAE1CF)
 )
 

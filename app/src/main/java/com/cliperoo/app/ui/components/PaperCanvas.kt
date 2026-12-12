@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.cliperoo.app.core.ClipperMaterial
 import com.cliperoo.app.core.photoSeal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import com.cliperoo.app.R
+import com.cliperoo.app.ui.theme.drawTexture
+import com.cliperoo.app.ui.theme.materialTexture
+import com.cliperoo.app.ui.theme.paperTextureMix
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -45,14 +51,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cliperoo.app.core.Paper
+import com.cliperoo.app.core.PaperGeometry
+import kotlin.math.roundToInt
+import com.cliperoo.app.core.photoPlacementKey
+import com.cliperoo.app.core.stickerPlacementKey
 import com.cliperoo.app.core.PaperFinish
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.ui.graphics.graphicsLayer
 import com.cliperoo.app.core.Sticker
 import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.core.stickerCatalog
@@ -60,23 +70,74 @@ import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.paperStyleLabel
 import com.cliperoo.app.ui.theme.stickerLabel
 
-/** Lay out at one physical sheet ratio so consent and Archive thumbnails have identical placements. */
+internal fun notebookTop(height: Dp) = if (height < 360.dp) 42.dp else 54.dp
+
+internal fun notebookGeometry(width: Dp, height: Dp) = PaperGeometry(
+    (width.value * .88f).roundToInt().coerceIn(1, 550),
+    (height - notebookTop(height) - 31.dp).value.roundToInt().coerceIn(80, 940)
+)
+
+private val notebookClipperOverhang = 39.dp
+
+@Composable
+internal fun NotebookPaper(
+    paper: Paper, geometry: PaperGeometry, wellbeing: WellbeingState, owner: String,
+    material: ClipperMaterial, finish: PaperFinish? = null, legacySeal: String? = null,
+    showClipper: Boolean = true, onClipperTap: (() -> Unit)? = null, selectedStickerId: String? = null,
+    onStickerTap: ((Sticker?) -> Unit)? = null, onStickerTransform: ((Sticker) -> Unit)? = null
+) {
+    Box(Modifier.size(geometry.width.dp, geometry.height.dp)) {
+        PaperSheet(paper, wellbeing, signatureId = legacySeal, ownerName = owner, finish = finish,
+            showClipper = false, height = geometry.height.dp, notebook = true,
+            selectedStickerId = selectedStickerId, onStickerTap = onStickerTap, onStickerTransform = onStickerTransform)
+        if (showClipper) ClipperMascot(
+            mood = (finish ?: PaperFinish.from(wellbeing)).expression,
+            available = wellbeing.available,
+            size = if (geometry.height < 300) 64.dp else 83.dp,
+            showAura = false,
+            material = material,
+            modifier = Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = -notebookClipperOverhang)
+                .then(if (onClipperTap == null) Modifier else Modifier.clickable(
+                    role = Role.Button, onClickLabel = "Choose Clipper material", onClick = onClipperTap))
+        )
+    }
+}
+
+/** Measure in source-sheet coordinates and apply one uniform scale to the entire mount. */
 @Composable
 internal fun MountedPaper(
     paper: Paper, owner: String, finish: PaperFinish, maxHeight: Dp,
     modifier: Modifier = Modifier, showClipper: Boolean = true, available: Boolean = true, legacySeal: String? = null,
-    clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC, onClipperTap: (() -> Unit)? = null,
+    clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC, notebook: Boolean = false,
+    geometry: PaperGeometry? = null,
 ) {
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val templateWidth = 320.dp
-        val templateHeight = if (showClipper) 382.dp else 360.dp
-        val scale = minOf(maxWidth / templateWidth, maxHeight / templateHeight)
-        Box(Modifier.size(templateWidth * scale, templateHeight * scale), contentAlignment = Alignment.Center) {
-            Box(Modifier.wrapContentSize(Alignment.Center, unbounded = true)
-                .requiredSize(templateWidth, templateHeight).graphicsLayer { scaleX = scale; scaleY = scale }) {
-                PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal, ownerName = owner, finish = finish,
-                    showClipper = showClipper, height = 360.dp,
-                    clipperMaterial = clipperMaterial, onClipperTap = onClipperTap)
+    val templateWidth = (geometry?.width ?: 320).dp
+    val sheetHeight = (geometry?.height ?: 360).dp
+    val headroom = if (!showClipper) 0.dp else if (geometry == null) 22.dp else notebookClipperOverhang
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Layout(modifier = modifier, content = {
+            if (geometry != null) {
+                Box(Modifier.padding(top = headroom)) {
+                    NotebookPaper(paper, geometry, WellbeingState(available = available), owner, clipperMaterial,
+                        finish, legacySeal, showClipper)
+                }
+            } else {
+                PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal,
+                    ownerName = owner, finish = finish, showClipper = showClipper, height = sheetHeight,
+                    clipperMaterial = clipperMaterial, notebook = notebook)
+            }
+        }) { children, constraints ->
+            val width = templateWidth.roundToPx().coerceAtLeast(1)
+            val height = (sheetHeight + headroom).roundToPx().coerceAtLeast(1)
+            val availableHeight = minOf(constraints.maxHeight, maxHeight.roundToPx()).coerceAtLeast(0)
+            val scale = minOf(constraints.maxWidth.toFloat() / width, availableHeight.toFloat() / height)
+            val sheet = children.single().measure(Constraints.fixed(width, height))
+            layout((width * scale).roundToInt(), (height * scale).roundToInt()) {
+                sheet.placeWithLayer(0, 0) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                }
             }
         }
     }
@@ -95,12 +156,17 @@ fun PaperSheet(
     onStickerTransform: ((Sticker) -> Unit)? = null,
     height: Dp = 300.dp,
     modifier: Modifier = Modifier,
-    finish: com.cliperoo.app.core.PaperFinish = com.cliperoo.app.core.PaperFinish.from(wellbeing),
+    finish: PaperFinish? = null,
     clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC,
     onClipperTap: (() -> Unit)? = null,
     notebook: Boolean = false,
 ) {
-    val targetStrain = finish.crease * 100f
+    val targetStrain = finish?.let { it.crease * 100f }
+        ?: if (wellbeing.available) wellbeing.strain.toFloat() else 0f
+    val lighting = listOf(
+        materialTexture(R.drawable.texture_paper_clean), materialTexture(R.drawable.texture_paper_restless),
+        materialTexture(R.drawable.texture_paper_frustrated), materialTexture(R.drawable.texture_paper_exhausted)
+    )
     val animatedStrain by animateFloatAsState(
         targetValue = targetStrain,
         animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
@@ -131,9 +197,8 @@ fun PaperSheet(
         append(paperStyleLabel(paper.style))
         append(" paper")
         if (!ownerName.isNullOrBlank()) append(" belonging to $ownerName")
-        if (paper.stickers.isNotEmpty()) {
-            append(", with ${paper.stickers.size} stickers")
-        }
+        val count = paper.stickers.size + paper.photos.size
+        if (count > 0) append(", with $count stickers")
         if (signatureId != null) {
             append(", signed with ${stickerLabel(signatureId)}")
         }
@@ -181,8 +246,10 @@ fun PaperSheet(
                     .fillMaxSize()
                     .padding(if (compact) 10.dp else 14.dp)
                     .paperStickerGestures(
-                        paper.stickers.filter { it.id in stickerCatalog } + paper.photos.map {
-                            Sticker(it.image.id, it.x, it.y, it.rotation, it.scale)
+                        paper.stickers.mapIndexedNotNull { index, sticker ->
+                            sticker.takeIf { it.id in stickerCatalog }?.copy(id = stickerPlacementKey(index))
+                        } + paper.photos.mapIndexed { index, photo ->
+                            Sticker(photoPlacementKey(index), photo.x, photo.y, photo.rotation, photo.scale)
                         }, selectedStickerId, stickerSize, onStickerTap, onStickerTransform
                     )
             ) {
@@ -193,8 +260,15 @@ fun PaperSheet(
                 Canvas(Modifier.fillMaxSize()) {
                     val texture: DrawScope.() -> Unit = {
                         drawPaperPattern(paper, weatheredBg)
+                        val (stage, ratio) = paperTextureMix(strainFraction)
+                        val lower = lighting[stage]
+                        val upper = lighting[stage + 1]
+                        if (lower != null && upper != null) {
+                            val strength = .19f + strainFraction * .72f
+                            drawTexture(lower, strength * (1f - ratio), BlendMode.Multiply)
+                            drawTexture(upper, strength * ratio, BlendMode.Multiply)
+                        } else if (strainFraction > .04f) drawPaperCreases(strainFraction)
                         drawPaperTextureAndFrame(weatheredEdge, strainFraction, compact)
-                        if (strainFraction > 0.04f) drawPaperCreases(strainFraction)
                     }
                     if (notebook) {
                         val margin = 14.dp.toPx()
@@ -207,7 +281,7 @@ fun PaperSheet(
                 }
 
                 // Normalized travel is the space left after accounting for the sticker footprint.
-                paper.stickers.forEach { sticker -> androidx.compose.runtime.key(sticker.id) {
+                paper.stickers.forEachIndexed { index, sticker -> androidx.compose.runtime.key(stickerPlacementKey(index)) {
                     val emoji = stickerCatalog[sticker.id].orEmpty()
                     if (emoji.isNotEmpty()) {
                         val edge = (stickerSize * sticker.scale).coerceAtMost(minOf(innerW, innerH) * .65f)
@@ -215,18 +289,18 @@ fun PaperSheet(
                         val travelH = (innerH - edge).coerceAtLeast(1.dp)
                         DieCutStickerBadge(
                             emoji, stickerLabel(sticker.id), sticker.rotation, edge,
-                            stickerEmojiSize.value * sticker.scale, selectedStickerId == sticker.id, 1f,
-                            onStickerTap?.let { { it(sticker) } },
+                            stickerEmojiSize.value * sticker.scale, selectedStickerId == stickerPlacementKey(index), 1f,
+                            onStickerTap?.let { { it(sticker.copy(id = stickerPlacementKey(index))) } },
                             Modifier.offset(x = travelW * sticker.x, y = travelH * sticker.y)
                         )
                     }
                 } }
-                paper.photos.forEach { photo -> androidx.compose.runtime.key(photo.image.id) {
+                paper.photos.forEachIndexed { index, photo -> androidx.compose.runtime.key(photoPlacementKey(index)) {
                     val edge = (stickerSize * photo.scale).coerceAtMost(minOf(innerW, innerH) * .65f)
-                    val selected = selectedStickerId == photo.image.id
+                    val selected = selectedStickerId == photoPlacementKey(index)
                     val travelW = (innerW - edge).coerceAtLeast(1.dp)
                     val travelH = (innerH - edge).coerceAtLeast(1.dp)
-                    val placement = Sticker(photo.image.id, photo.x, photo.y, photo.rotation, photo.scale)
+                    val placement = Sticker(photoPlacementKey(index), photo.x, photo.y, photo.rotation, photo.scale)
                     val position = Modifier.offset(x = travelW * photo.x, y = travelH * photo.y).size(edge)
                         .rotate(photo.rotation)
                     PhotoBadge(photo.image, position
@@ -281,7 +355,7 @@ fun PaperSheet(
             Box(Modifier.align(Alignment.TopEnd).offset(y = if (compact) (-7).dp else (-16).dp)
                 .padding(end = if (compact) 10.dp else 19.dp)) {
                 ClipperMascot(
-                    mood = finish.expression,
+                    mood = finish?.expression ?: wellbeing.mood,
                     available = wellbeing.available,
                     size = clipperSize,
                     showAura = false,

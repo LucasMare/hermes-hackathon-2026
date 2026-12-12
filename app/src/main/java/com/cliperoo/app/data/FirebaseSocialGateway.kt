@@ -3,6 +3,7 @@ package com.cliperoo.app.data
 import com.cliperoo.app.core.ClipStickerOffer
 import com.cliperoo.app.core.StickerGift
 import com.cliperoo.app.core.exchangeSnapshot
+import com.cliperoo.app.core.PaperAppearance
 import com.cliperoo.app.core.PaperFinish
 import android.content.Context
 import com.cliperoo.app.core.ClipEvent
@@ -27,7 +28,7 @@ import java.security.SecureRandom
 interface ObservableConsentGateway : ConsentGateway {
     fun observeInvitation(code: String): Flow<InvitationState?>
     suspend fun updateOffer(preview: ConsentPreview, gift: StickerGift?): InvitationState
-    suspend fun cancelInvitation(code: String, profile: Profile): InvitationState
+    suspend fun cancelInvitation(code: String, profile: Profile, onlyOpen: Boolean = false): InvitationState
 }
 
 class FirebaseSocialGateway(
@@ -74,14 +75,14 @@ class FirebaseSocialGateway(
      * Creates a short-lived non-enumerable Let's CLIP invitation with the creator's
      * frozen Paper snapshot.
      */
-    override suspend fun createInvitation(profile: Profile, finish: PaperFinish?, offer: ClipStickerOffer?): ClipInvitation {
+    override suspend fun createInvitation(profile: Profile, finish: PaperFinish?, offer: ClipStickerOffer?, appearance: PaperAppearance?): ClipInvitation {
         val uid = requireAuthenticatedUid(profile)
         val validated = profile.toValidatedCloudProfile(uid)
         val code = ClipQrCodec.generateInviteCode(random)
         val record = backend.createInvitation(
             code = code,
             creatorUid = uid,
-            creatorSnapshot = offer?.let { validated.exchangeSnapshot(finish, it) } ?: validated.snapshot(finish),
+            creatorSnapshot = (offer?.let { validated.exchangeSnapshot(finish, it) } ?: validated.snapshot(finish)).copy(appearance = appearance),
             ttlSeconds = inviteTtlSeconds
         )
         return ClipInvitation(code = record.code, expiresAt = record.expiresAtMillis)
@@ -91,14 +92,14 @@ class FirebaseSocialGateway(
      * Claims an open invitation as the distinct second participant and freezes the joiner's
      * Paper snapshot for mutual consent preview.
      */
-    override suspend fun joinInvitation(code: String, profile: Profile, finish: PaperFinish?, offer: ClipStickerOffer?) {
+    override suspend fun joinInvitation(code: String, profile: Profile, finish: PaperFinish?, offer: ClipStickerOffer?, appearance: PaperAppearance?) {
         val uid = requireAuthenticatedUid(profile)
         val normalizedCode = ClipQrCodec.parseCode(code)
         val validated = profile.toValidatedCloudProfile(uid)
         backend.joinInvitation(
             code = normalizedCode,
             joinerUid = uid,
-            joinerSnapshot = offer?.let { validated.exchangeSnapshot(finish, it) } ?: validated.snapshot(finish)
+            joinerSnapshot = (offer?.let { validated.exchangeSnapshot(finish, it) } ?: validated.snapshot(finish)).copy(appearance = appearance)
         )
     }
 
@@ -198,10 +199,10 @@ class FirebaseSocialGateway(
             .toInvitationState()
     }
 
-    override suspend fun cancelInvitation(code: String, profile: Profile): InvitationState {
+    override suspend fun cancelInvitation(code: String, profile: Profile, onlyOpen: Boolean): InvitationState {
         val uid = requireAuthenticatedUid(profile)
         val normalizedCode = ClipQrCodec.parseCode(code)
-        return backend.cancelInvitation(normalizedCode, uid).toInvitationState()
+        return backend.cancelInvitation(normalizedCode, uid, onlyOpen).toInvitationState()
     }
 
     suspend fun deleteAccount(profile: Profile) {

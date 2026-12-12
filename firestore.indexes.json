@@ -40,6 +40,31 @@
       "collectionGroup": "clipEvents",
       "fieldPath": "joinerSnapshot.paper.photos",
       "indexes": []
+    },
+    {
+      "collectionGroup": "users",
+      "fieldPath": "paper.packed",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "clipInvitations",
+      "fieldPath": "creatorSnapshot.paper.packed",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "clipInvitations",
+      "fieldPath": "joinerSnapshot.paper.packed",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "clipEvents",
+      "fieldPath": "creatorSnapshot.paper.packed",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "clipEvents",
+      "fieldPath": "joinerSnapshot.paper.packed",
+      "indexes": []
     }
   ]
 }

@@ -10,23 +10,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class SocialStatus(
-    val signedIn: Boolean = false,
+    val profileId: String? = null,
     val loading: Boolean = false,
     val error: String? = null,
     val code: String? = null,
     val preview: ConsentPreview? = null,
     val completed: Boolean = false,
-    val syncing: Boolean = false
-)
+    val syncing: Boolean = false,
+    val archiveLoading: Boolean = false,
+    val archiveError: String? = null
+) {
+    val signedIn: Boolean get() = profileId != null
+}
 
 /** Call from a main-thread coroutine. No live identity or invitation enters LocalStore. */
 class SocialSession internal constructor(
     private val gateway: SocialGateway,
     private val local: StateFlow<LocalState>,
+    private val paperAppearance: () -> PaperAppearance?,
     private val publish: (LocalState) -> Unit
 ) {
     private val status = MutableStateFlow(SocialStatus())
     val state = status.asStateFlow()
+
+    private var archiveRequest: Any? = null
 
     private val cancellation = MutableStateFlow<String?>(null)
     val invitationCancellation = cancellation.asStateFlow()
@@ -64,7 +71,7 @@ class SocialSession internal constructor(
             val profile = withContext(Dispatchers.IO) { signIn(seed) }
             check(profile.id.isNotBlank() && profile.id != seed.id)
             publish(local.value.copy(profile = profile, archive = emptyList()))
-            status.value = status.value.copy(signedIn = true)
+            status.value = status.value.copy(profileId = profile.id)
         }
     }
 
@@ -93,6 +100,7 @@ class SocialSession internal constructor(
                 withContext(Dispatchers.IO) { live.cancelInvitation(active, previous.profile) }
             }
             cancellation.value = null
+            archiveRequest = null
             status.value = SocialStatus(loading = true)
             publish(local.value.copy(profile = Profile(), archive = emptyList(), wellbeing = WellbeingState(available = false)))
             try {
@@ -103,14 +111,14 @@ class SocialSession internal constructor(
                         val fresh = withContext(Dispatchers.IO) { signIn(Profile(name = name)) }
                         check(fresh.id == uid)
                         publish(local.value.copy(profile = fresh))
-                        status.value = status.value.copy(signedIn = true)
+                        status.value = status.value.copy(profileId = fresh.id)
                         publishArchive(fresh, withContext(Dispatchers.IO) { loadArchive(fresh) })
                     }
                 }
             } catch (error: Exception) {
                 if (previousUid != null && previousUid == currentUid() && previous.profile.id == previousUid) {
                     publish(local.value.copy(profile = previous.profile, archive = previous.archive, wellbeing = previous.wellbeing))
-                    status.value = status.value.copy(signedIn = true)
+                    status.value = status.value.copy(profileId = previous.profile.id)
                 }
                 throw error
             }
@@ -133,14 +141,17 @@ class SocialSession internal constructor(
 
     internal fun clearStaleInvitation() {
         check(com.cliperoo.app.BuildConfig.DEBUG)
-        if (!status.value.loading) status.value = SocialStatus(signedIn = status.value.signedIn)
+        if (!status.value.loading) status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false, error = null)
     }
 
     suspend fun create(offer: ClipStickerOffer? = null) = runAction("Invitation creation failed.") {
         cancellation.value = null
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         val current = local.value
-        val invite = withContext(Dispatchers.IO) { createInvitation(current.profile, PaperFinish.from(current.wellbeing), offer) }
+        val appearance = paperAppearance()
+        val invite = withContext(Dispatchers.IO) {
+            createInvitation(current.profile, PaperFinish.from(current.wellbeing), offer, appearance)
+        }
         check(invite.code.isNotBlank())
         status.value = status.value.copy(code = invite.code, preview = null)
     }
@@ -150,20 +161,25 @@ class SocialSession internal constructor(
         status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false)
         require(code.isNotBlank())
         val current = local.value
-        withContext(Dispatchers.IO) { joinInvitation(code, current.profile, PaperFinish.from(current.wellbeing), offer) }
+        val appearance = paperAppearance()
+        withContext(Dispatchers.IO) {
+            joinInvitation(code, current.profile, PaperFinish.from(current.wellbeing), offer, appearance)
+        }
         status.value = status.value.copy(code = code, preview = null)
     }
 
     fun leaveCompleted() {
-        if (status.value.completed) status.value = SocialStatus(signedIn = status.value.signedIn)
+        if (status.value.completed) status.value = status.value.copy(code = null, preview = null, completed = false, syncing = false, error = null)
     }
 
-    suspend fun cancel() = runAction("Could not cancel this invitation.") {
+    suspend fun cancel(notify: Boolean = true, onlyOpen: Boolean = false) = runAction("Could not cancel this invitation.") {
         val code = checkNotNull(status.value.code)
         val live = this as ObservableConsentGateway
         val profile = local.value.profile
-        withContext(Dispatchers.IO) { live.cancelInvitation(code, profile) }
-        endCancelledInvite(code)
+        val result = withContext(Dispatchers.IO) { live.cancelInvitation(code, profile, onlyOpen) }
+        if (result.status == InvitationStatus.CANCELLED && state.value.code == code) {
+            if (notify) endCancelledInvite(code) else endInvite(null)
+        }
     }
 
     private fun endCancelledInvite(code: String) {
@@ -256,6 +272,8 @@ class SocialSession internal constructor(
             val events = withContext(Dispatchers.IO) { gateway.loadArchive(profile) }
             if (state.value.code != code) return true
             check(events.single { it.id == expected.id } == expected)
+            archiveRequest = null
+            status.value = status.value.copy(archiveLoading = false, archiveError = null)
             publishArchive(profile, events)
         }
         status.value = status.value.copy(preview = preview, completed = done,
@@ -299,10 +317,29 @@ class SocialSession internal constructor(
         }
     }
 
-    suspend fun refreshArchive() = runAction("Archive refresh failed.") {
+    suspend fun refreshArchive() {
         val profile = local.value.profile
-        val events = withContext(Dispatchers.IO) { loadArchive(profile) }
-        publishArchive(profile, events)
+        if (status.value.profileId != profile.id || archiveRequest != null) return
+        val request = Any()
+        archiveRequest = request
+        status.value = status.value.copy(archiveLoading = true, archiveError = null)
+        fun active() = archiveRequest === request && status.value.profileId == profile.id &&
+            local.value.profile.id == profile.id
+        try {
+            val events = withContext(Dispatchers.IO) { gateway.loadArchive(profile) }
+            if (active()) publishArchive(profile, events)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (active()) status.value = status.value.copy(archiveError =
+                if (error is SocialException.NetworkUnavailable) "Network unavailable. Reconnect and try again."
+                else firebaseDiagnostic(error) ?: "Archive refresh failed.")
+        } finally {
+            if (active()) {
+                archiveRequest = null
+                status.value = status.value.copy(archiveLoading = false)
+            }
+        }
     }
 
     private fun publishArchive(profile: Profile, events: List<ClipEvent>) {

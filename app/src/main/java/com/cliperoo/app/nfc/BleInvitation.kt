@@ -87,7 +87,7 @@ internal class BleInvitation(
         failed(BleFailure(message, retryable))
     }
 
-    fun host(invite: ClipInvitation, ready: () -> Unit) {
+    fun host(invite: ClipInvitation, beacon: NearbyBeacon? = null, nearbyName: ByteArray? = null, ready: () -> Unit) {
         ProximityDiagnostics.role = "BLE host"
         record(ProximityDiagnostics.environment(context))
         if (System.currentTimeMillis() >= invite.expiresAt) {
@@ -101,11 +101,12 @@ internal class BleInvitation(
                 fail("Android did not provide a BLE advertiser. Try joining as guest if this phone cannot host.")
                 return@enqueue
             }
-            registerHost(invite, advertiser, ready)
+            registerHost(invite, advertiser, beacon, nearbyName, ready)
         }
     }
 
-    private fun registerHost(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, ready: () -> Unit) {
+    private fun registerHost(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, beacon: NearbyBeacon?,
+                             nearbyName: ByteArray?, ready: () -> Unit) {
         progress("Open GATT server", "Preparing Bluetooth host…")
         val peers = mutableSetOf<BluetoothDevice>()
         var server: BluetoothGattServer? = null
@@ -116,7 +117,7 @@ internal class BleInvitation(
                 if (!hostStartup.serviceResult(registered)) return@enqueue
                 if (!registered)
                     fail("Bluetooth GATT registration failed (status $status).")
-                else startAdvertising(invite, advertiser, ready)
+                else startAdvertising(invite, advertiser, beacon, nearbyName, ready)
             }
 
             override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) = enqueue {
@@ -172,7 +173,8 @@ internal class BleInvitation(
         if (!accepted) fail("Android rejected Bluetooth service registration.")
     }
 
-    private fun startAdvertising(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, ready: () -> Unit) {
+    private fun startAdvertising(invite: ClipInvitation, advertiser: BluetoothLeAdvertiser, beacon: NearbyBeacon?,
+                                 nearbyName: ByteArray?, ready: () -> Unit) {
         if (System.currentTimeMillis() >= invite.expiresAt) {
             fail("Bluetooth invitation expired. Create a new invitation.", false)
             return
@@ -196,16 +198,22 @@ internal class BleInvitation(
         }
         // One 128-bit UUID (18 bytes with AD header), plus 3 bytes for legacy flags.
         val payload = AdvertiseData.Builder().addServiceUuid(ParcelUuid(SERVICE))
-            .setIncludeDeviceName(false).setIncludeTxPowerLevel(false).build()
+            .setIncludeDeviceName(false).setIncludeTxPowerLevel(false).addNearbyName(nearbyName).build()
         attempt.own("advertising callback") { advertiser.stopAdvertising(callback) }
-        advertiser.startAdvertising(AdvertiseSettings.Builder().setConnectable(true)
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(), payload, callback)
+        val settings = AdvertiseSettings.Builder().setConnectable(true)
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build()
+        if (beacon == null) advertiser.startAdvertising(settings, payload, callback)
+        else advertiser.startAdvertising(settings, nearbyAdvertisement(beacon), payload, callback)
     }
 
-    fun join(deliver: (String) -> Unit) {
+    fun join(target: BluetoothDevice? = null, deliver: (String) -> Unit) {
         ProximityDiagnostics.role = "BLE guest"
         record(ProximityDiagnostics.environment(context))
         enqueue {
+            if (target != null) {
+                connect(target, deliver)
+                return@enqueue
+            }
             progress("Acquire scanner", "Preparing Bluetooth discovery…")
             val scanner = manager?.adapter?.bluetoothLeScanner
             if (scanner == null) {
@@ -310,10 +318,10 @@ internal class BleInvitation(
     override fun close() { attempt.close("attempt ended") }
 
     companion object {
-        private val SERVICE: UUID = UUID.fromString("cda5276e-aaa9-4c0e-bb4d-6d63ed9bca98")
+        internal val SERVICE: UUID = UUID.fromString("cda5276e-aaa9-4c0e-bb4d-6d63ed9bca98")
         private val CHARACTERISTIC: UUID = UUID.fromString("22c02d59-03a5-4715-aecd-9c75c1239e1d")
         private val ownership = BleOwnership(ProximityDiagnostics::record)
-        private val scanBudget = BleScanBudget()
+        internal val scanBudget = BleScanBudget()
 
         fun activeResources() = ownership.activeResources()
 

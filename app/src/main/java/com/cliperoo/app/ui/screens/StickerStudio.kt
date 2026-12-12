@@ -34,7 +34,7 @@ internal fun StickerStudio(
     val canEdit by rememberUpdatedState(enabled)
     val choose by rememberUpdatedState(select)
     val paper = controller.paperDraft.collectAsState().value?.paper
-    val full = paper?.let { it.full || it.photos.size >= PhotoSticker.MAX_COUNT } == true
+    val full = paper?.let { it.stickers.size + it.photos.size >= PaperCapacity.MAX_PLACEMENTS } == true
     var source by remember { mutableStateOf<Bitmap?>(null) }
     var feedback by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -52,15 +52,17 @@ internal fun StickerStudio(
         if (uri != null && canEdit) task { source = withContext(Dispatchers.IO) { loadPickedImage(context, uri) } }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton(
-            onClick = {
+        TrayTool(
+            label = "Add photo",
+            icon = TrayIcon.PHOTO,
+            click = {
                 runCatching { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
                     .onFailure { feedback = "Photo picker unavailable on this device." }
             },
             enabled = enabled && !busy && !full,
-        ) { Text("Add photo") }
+        )
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (full) Text("This Paper holds up to four photo stickers and eight stickers total.")
+        if (full) Text(PaperCapacity.MESSAGE)
         if (feedback.isNotBlank()) Text(feedback, color = CliperooColors.Terracotta)
     }
     source?.let { bitmap ->
@@ -73,11 +75,11 @@ internal fun StickerStudio(
                     return@task
                 }
                 val index = draft.paper.photos.size
-                val photo = PhotoSticker(image, x = .32f + (index % 2) * .28f, y = .4f + (index / 2) * .23f)
+                val photo = PhotoSticker(image, x = .25f + (index % 4) * .16f, y = .23f + ((index / 4) % 5) * .13f)
                 if (controller.placePhoto(photo)) {
                     source = null
-                    choose(image.id)
-                } else feedback = "Remove a placed sticker to make room."
+                    choose(photoPlacementKey(index))
+                } else feedback = PaperCapacity.MESSAGE
             }
         }
     }

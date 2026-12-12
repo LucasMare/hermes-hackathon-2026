@@ -13,8 +13,8 @@ interface SocialGateway {
     val mode: Mode
     suspend fun signIn(local: Profile): Profile
     suspend fun saveProfile(profile: Profile)
-    suspend fun createInvitation(profile: Profile, finish: PaperFinish? = null, offer: ClipStickerOffer? = null): ClipInvitation
-    suspend fun joinInvitation(code: String, profile: Profile, finish: PaperFinish? = null, offer: ClipStickerOffer? = null)
+    suspend fun createInvitation(profile: Profile, finish: PaperFinish? = null, offer: ClipStickerOffer? = null, appearance: PaperAppearance? = null): ClipInvitation
+    suspend fun joinInvitation(code: String, profile: Profile, finish: PaperFinish? = null, offer: ClipStickerOffer? = null, appearance: PaperAppearance? = null)
     suspend fun confirmInvitation(code: String, profile: Profile)
     suspend fun loadArchive(profile: Profile): List<ClipEvent>
     /** Demo only: never fabricate completed live events. */

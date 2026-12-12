@@ -33,7 +33,7 @@ class StickerGeometryTest {
         val edge = sheet.transform(sticker, center, Offset(-400f, 900f), 50f, 250f)
         assertEquals(0f, edge.x, .001f)
         assertEquals(1f, edge.y, .001f)
-        assertEquals(2f, edge.scale, .001f)
+        assertEquals(2.5f, edge.scale, .001f)
         assertEquals(-110f, edge.rotation, .001f)
         assertTrue(sheet.contains(edge, sheet.center(edge)))
         assertFalse(sheet.contains(edge, center))

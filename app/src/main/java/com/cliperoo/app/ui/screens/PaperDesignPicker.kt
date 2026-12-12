@@ -22,7 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PaperFinish
-import com.cliperoo.app.ui.components.ClipperMaterial
+import com.cliperoo.app.core.ClipperMaterial
 import com.cliperoo.app.ui.components.MountedPaper
 import com.cliperoo.app.core.paperDesigns
 import com.cliperoo.app.ui.components.backgroundColor

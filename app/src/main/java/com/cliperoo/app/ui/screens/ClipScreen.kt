@@ -17,11 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
 import com.cliperoo.app.data.*
-import com.cliperoo.app.nfc.rememberNfcNotice
-import com.cliperoo.app.nfc.ProximityDiagnostics
 import com.cliperoo.app.ui.components.*
 import com.cliperoo.app.ui.theme.CliperooColors
 import kotlinx.coroutines.launch
@@ -29,7 +26,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppController,
                onOpenArchive: () -> Unit,
-               modifier: Modifier = Modifier) {
+               onClose: () -> Unit,
+               modifier: Modifier = Modifier,
+               active: Boolean = true) {
     val scope = rememberCoroutineScope()
     val paperOnly = ClipStickerOffer()
     LaunchedEffect(socialStatus.preview?.other != null, socialStatus.completed, socialStatus.syncing) {
@@ -56,7 +55,8 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                 else -> {
                     Text("Local demo with a simulated friend.", style = MaterialTheme.typography.labelLarge)
                     SharingNote()
-                    Button(onClick = { frozen = state.profile.exchangeSnapshot(PaperFinish.from(state.wellbeing), paperOnly) }) {
+                    Button(onClick = { frozen = state.profile.exchangeSnapshot(PaperFinish.from(state.wellbeing), paperOnly)
+                            .copy(appearance = controller.paperAppearance()) }) {
                         Text("Preview demo CLIP")
                     }
                 }
@@ -80,31 +80,17 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
             val preview = socialStatus.preview
             val enabled = !socialStatus.loading && !socialStatus.syncing
             if (socialStatus.syncing) Text("Reconnecting to your invitation…")
-            if (socialStatus.code == null) {
-                SharingNote()
-                InviteRoles(enabled, { scope.launch {
-                    ProximityDiagnostics.record("Firebase create requested")
-                    controller.session.create(paperOnly)
-                    val result = controller.session.state.value
-                    ProximityDiagnostics.firebase("create", result.code != null, result.error)
-                } }, { code -> scope.launch {
-                    ProximityDiagnostics.record("Firebase join requested")
-                    controller.session.join(code, paperOnly)
-                    val result = controller.session.state.value
-                    ProximityDiagnostics.firebase("join", result.code != null, result.error)
-                } })
-            } else if (preview?.other != null) {
+            if (preview?.other != null) {
+                Text("Ready to exchange", style = MaterialTheme.typography.titleLarge)
                 PeerConsent(preview.own, preview.other, preview.ownConfirmed, preview.otherConfirmed,
                     enabled && preview.invitation.expiresAt > System.currentTimeMillis(),
                     { scope.launch { controller.session.confirm(preview) } },
                     { scope.launch { controller.session.cancel() } },
-                    { gift -> scope.launch { controller.session.updateOffer(preview, gift) } })
+                    { gift -> scope.launch { controller.session.updateOffer(preview, gift) } },
+                    canInspect = active)
             } else {
-                if (preview != null && !socialStatus.syncing) HostInvitation(preview.invitation)
-                else Text("Waiting for the server to verify the invitation…")
-                TextButton(enabled = enabled, onClick = { scope.launch { controller.session.cancel() } }) { Text("Cancel invitation") }
-                if (socialStatus.error != null) TextButton(onClick = { scope.launch { controller.session.refreshPreview() } }) {
-                    Text("Retry preview")
+                key(state.profile.id) {
+                    AutomaticClip(controller, state.profile.id, state.profile.name, active, onClose)
                 }
             }
         }
@@ -118,76 +104,34 @@ private fun SharingNote() {
 }
 
 @Composable
-internal fun InviteRoles(enabled: Boolean, host: () -> Unit, join: (String) -> Unit) {
-    var reader by rememberSaveable { mutableStateOf(false) }
-    var ble by remember { mutableStateOf(false) }
-    val notice = rememberNfcNotice(null, reader && enabled && !ble) { code -> reader = false; join(code) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ClipInkIcon(tint = CliperooColors.SageDeep, size = 58.dp)
-        Text(if (reader) "Ready to read" else "Bring two Papers together", style = MaterialTheme.typography.titleLarge)
-        Text(if (reader) "Hold the backs of both unlocked phones together. Your friend must host an invitation."
-            else "One person hosts. The other joins by tapping phones.", style = MaterialTheme.typography.bodyMedium)
-        notice?.let { Text(it, color = CliperooColors.MutedInk) }
-        if (!reader && !ble) Button(onClick = host, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Host invitation") }
-        OutlinedButton(onClick = { reader = !reader }, enabled = enabled && !ble && (reader || notice == null),
-            modifier = Modifier.fillMaxWidth()) { Text(if (reader) "Stop reading" else "Join by NFC") }
-        BleTransport(available = enabled && !reader, activeChanged = { ble = it }, token = join)
-    }
-}
-
-@Composable
-private fun HostInvitation(invite: ClipInvitation) {
-    var ble by remember(invite.code) { mutableStateOf(false) }
-    val notice = rememberNfcNotice(invite.takeUnless { ble }, false) {}
-    Text(when {
-        ble -> "Bluetooth host"
-        notice == null -> "Ready for a tap"
-        else -> "Invitation created"
-    }, style = MaterialTheme.typography.titleLarge)
-    if (!ble) Text(notice ?: "Ask your friend to choose Join by NFC. Hold the backs of your unlocked phones together.")
-    BleTransport(invite, activeChanged = { ble = it }) {}
-}
-
-@Composable
 internal fun PeerConsent(own: PaperSnapshot, peer: PaperSnapshot, ownConfirmed: Boolean, peerConfirmed: Boolean,
-                         enabled: Boolean, confirm: () -> Unit, cancel: () -> Unit, updateOffer: (StickerGift?) -> Unit) {
+                         enabled: Boolean, confirm: () -> Unit, cancel: () -> Unit, updateOffer: (StickerGift?) -> Unit,
+                         canInspect: Boolean = true) {
     var chooseOffer by rememberSaveable { mutableStateOf(false) }
-    var inspectOwn by rememberSaveable { mutableStateOf(false) }
+    var inspection by remember { mutableStateOf<PaperViewRequest?>(null) }
     val reveal = remember(peer.userId) { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(reveal, enter = fadeIn() + slideInVertically { it / 8 }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("My Paper", style = MaterialTheme.typography.titleMedium)
-                FrozenPaper(own, 190)
-                OfferedSticker(own)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(peer.name.ifBlank { "Your friend" }, style = MaterialTheme.typography.titleMedium)
-                FrozenPaper(peer, 190)
-                OfferedSticker(peer)
+            Box(Modifier.weight(1f)) { InspectablePaper(own, "My Paper") { inspection = it } }
+            Box(Modifier.weight(1f)) {
+                InspectablePaper(peer, peer.name.ifBlank { "Your friend" }) { inspection = it }
             }
         }
     }
     if (own.signature == NO_LEGACY_SEAL && (own.paper.stickers.isNotEmpty() || own.paper.photos.isNotEmpty())) {
         TextButton({ chooseOffer = true }, enabled = enabled) { Text(if (own.gift == null) "Offer a sticker" else "Change sticker offer") }
     }
-    if (chooseOffer) StickerOfferPicker(own, { chooseOffer = false }) { gift ->
+    if (canInspect && chooseOffer) StickerOfferPicker(own, { chooseOffer = false }) { gift ->
         chooseOffer = false
         if (enabled && gift != own.gift) updateOffer(gift)
     }
     Text("Confirm to save these frozen Papers in both private Archives.",
         style = MaterialTheme.typography.bodyMedium)
-    TextButton(onClick = { inspectOwn = true }) { Text("Inspect my frozen Paper") }
     if (peerConfirmed) Text("Your friend has confirmed.")
     if (ownConfirmed) Text("Your consent is saved. Waiting for your friend…")
     else Button(onClick = confirm, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Confirm exchange") }
     TextButton(onClick = cancel, enabled = enabled) { Text("Cancel invitation") }
-    if (inspectOwn) Dialog(onDismissRequest = { inspectOwn = false }) {
-        Surface { Column(Modifier.padding(16.dp)) {
-            FrozenPaper(own, 260)
-            TextButton(onClick = { inspectOwn = false }) { Text("Close preview") }
-        } }
-    }
+    if (canInspect) inspection?.let { ExpandedPaperViewer(it) { inspection = null } }
 }
 
 @Composable
@@ -203,12 +147,13 @@ private fun Filed(peer: PaperSnapshot, open: () -> Unit) {
         Box(Modifier.width(110.dp).graphicsLayer {
             translationY = position.value * 72.dp.toPx()
             rotationZ = -4f * (1f - position.value)
-        }) { FrozenPaper(peer, 72) }
+        }) { FrozenPaper(peer, 72.dp) }
         Canvas(Modifier.align(Alignment.BottomCenter).size(160.dp, 68.dp)) {
             drawRect(Color(0xffc7ba9d), size = Size(size.width * .38f, size.height))
             drawRect(Color(0xffdbd0b8), topLeft = Offset(0f, size.height * .15f), size = Size(size.width, size.height * .85f))
         }
     }
+    Text("Exchange completed", style = MaterialTheme.typography.headlineSmall)
     Text("Filed with ${peer.name.ifBlank { "your friend" }}", style = MaterialTheme.typography.titleLarge)
     Button(onClick = open) { Text("Open Archive") }
 }

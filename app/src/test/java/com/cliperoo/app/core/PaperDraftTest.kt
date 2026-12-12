@@ -59,6 +59,32 @@ class PaperDraftTest {
         assertTrue(restarted.wellbeing.strain > 0)
     }
 
+    @Test fun removeAllAffectsOnlyTheOpenDraftUntilExplicitSave() = runBlocking {
+        val saved = original.copy(paper = original.paper.copy(baseColor = "#789ABC"))
+        val offer = Profile("peer", paper = original.paper).snapshot().copy(signature = NO_LEGACY_SEAL, gift = StickerGift(StickerGift.Kind.PHOTO, 0))
+        val frozen = ClipEvent("old", 1, saved.snapshot(), offer)
+        val store = JsonStore(LocalState(saved, archive = listOf(frozen)))
+        val app = AppController(store, DemoWellbeing(), DemoSocial())
+        app.removeAllPaperPlacements()
+        assertEquals(saved, app.state.value.profile)
+        app.beginPaperEdit()
+        app.removeAllPaperPlacements()
+        val empty = saved.paper.copy(stickers = emptyList(), photos = emptyList())
+        assertEquals(empty, app.paperDraft.value?.paper)
+        assertEquals(saved, store.load().profile)
+        app.discardPaperEdit()
+        app.beginPaperEdit()
+        assertEquals(saved.paper, app.paperDraft.value?.paper)
+        app.removeAllPaperPlacements()
+        app.simulate(45)
+        val wellbeing = app.state.value.wellbeing
+        assertTrue(app.savePaperEdit())
+        assertEquals(empty, store.load().profile.paper)
+        assertEquals(wellbeing, store.load().wellbeing)
+        assertEquals(listOf(frozen), store.load().archive)
+        assertEquals(listOf(photo.image), store.load().archive.receivedBy(saved.id).photos)
+    }
+
     @Test fun saveCommitsLocalChangesAndLiveWritesOnlyOnExplicitSave() = runBlocking {
         val store = JsonStore(LocalState(original))
         val demo = AppController(store, DemoWellbeing(), DemoSocial())

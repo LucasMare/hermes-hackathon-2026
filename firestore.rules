@@ -15,20 +15,19 @@ service cloud.firestore {
     }
 
     function validSticker(s) {
-      let scale = s.get('scale', 1);
       return s.keys().hasOnly(['id', 'x', 'y', 'rotation', 'scale'])
         && isValidStickerId(s.id)
         && s.x >= 0 && s.x <= 1
         && s.y >= 0 && s.y <= 1
         && s.rotation >= -360 && s.rotation <= 360
-        && scale >= 0.5 && scale <= 2;
+        && (!('scale' in s) || (s.scale >= 0.5 && s.scale <= 2.5));
     }
 
     function validPhoto(p) {
       return p.keys().hasOnly(['image', 'x', 'y', 'scale', 'rotation'])
         && p.image is bytes && p.image.size() >= 45 && p.image.size() <= 32768
         && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
-        && p.scale >= 0.5 && p.scale <= 2 && p.rotation >= -180 && p.rotation <= 180;
+        && p.scale >= 0.5 && p.scale <= 2.5 && p.rotation >= -180 && p.rotation <= 180;
     }
 
     function validPhotos(photos) {
@@ -40,9 +39,46 @@ service cloud.firestore {
         && (n <= 3 || validPhoto(photos[3]));
     }
 
+    function validAssetBank(p) {
+      let keys = p.assetKeys;
+      let n = keys.size();
+      let bank = p.assetBytes;
+      return keys is list && n <= 24
+        && keys.hasOnly(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x'])
+        && keys.toSet().size() == n && keys.toSet() == p.photoRefs.toSet()
+        && bank is bytes && bank.size() <= 450560
+        && bank.size() >= n * 45 && bank.size() <= n * 32768
+        && p.assetLengths is string && p.assetLengths.size() == n * 5
+        && p.assetLengths.matches('^((000(4[5-9]|[5-9][0-9]))|(00[1-9][0-9]{2})|([0-2][1-9][0-9]{3})|([1-2]0[0-9]{3})|(3[01][0-9]{3})|(32[0-6][0-9]{2})|(327[0-5][0-9])|(3276[0-8])){0,24}$');
+    }
+
+    function validPlacementRecords(records, refs, angles) {
+      // Fixed-width UTF-8 ASCII fields: x, y, scale and shifted rotation.
+      let unit = '(0[0-9]{4}|10000)';
+      let point = '(' + unit + unit + '(0[5-9][0-9]{3}|1[0-9]{4}|2[0-4][0-9]{3}|25000)' + angles + ')';
+      return records is string && records.size() == refs.size() * 21
+        && records.matches('^' + point + '{0,64}$');
+    }
+
+    function validPackedPaper(paper) {
+      let p = paper.packed;
+      return paper.keys().hasOnly(['style', 'stickers', 'packed', 'baseColor'])
+        && paper.stickers == []
+        && paper.get('baseColor', '#FFFDF7').matches('^#[0-9A-Fa-f]{6}$')
+        && isValidStyle(paper.style)
+        && p is map && p.keys().hasOnly(['assetKeys', 'assetBytes', 'assetLengths', 'photoRefs', 'photoPos', 'stickerRefs', 'stickerPos'])
+        && p.photoRefs is list && p.stickerRefs is list
+        && p.photoRefs.size() + p.stickerRefs.size() <= 64
+        && p.stickerRefs.hasOnly(['moon', 'star', 'coffee', 'cat', 'music', 'flower', 'heart', 'book'])
+        && validAssetBank(p)
+        && validPlacementRecords(p.photoPos, p.photoRefs, '([0-2][0-9]{5}|3[0-5][0-9]{4}|360000)')
+        && validPlacementRecords(p.stickerPos, p.stickerRefs, '([0-6][0-9]{5}|7[01][0-9]{4}|720000)');
+    }
+
     function validSignature(d) {
       return d.signature == 'none' || isValidStickerId(d.signature)
-        || (d.signature == 'photo' && d.paper.get('photos', []).size() > 0);
+        || (d.signature == 'photo' && (d.paper.get('photos', []).size() > 0
+          || ('packed' in d.paper && d.paper.packed.photoRefs.size() > 0)));
     }
 
     function isValidPaper(paper) {
@@ -61,7 +97,8 @@ service cloud.firestore {
         && (n <= 4 || validSticker(items[4]))
         && (n <= 5 || validSticker(items[5]))
         && (n <= 6 || validSticker(items[6]))
-        && (n <= 7 || validSticker(items[7]));
+        && (n <= 7 || validSticker(items[7]))
+        || ('packed' in paper && validPackedPaper(paper));
     }
 
     function validGift(gift, paper) {
@@ -69,12 +106,22 @@ service cloud.firestore {
         && gift.keys().hasOnly(['kind', 'index'])
         && gift.index is int && gift.index >= 0
         && ((gift.kind == 'PHOTO' && gift.index < paper.get('photos', []).size())
-          || (gift.kind == 'STICKER' && gift.index < paper.stickers.size()));
+          || (gift.kind == 'STICKER' && gift.index < paper.stickers.size())
+          || ('packed' in paper && ((gift.kind == 'PHOTO' && gift.index < paper.packed.photoRefs.size())
+            || (gift.kind == 'STICKER' && gift.index < paper.packed.stickerRefs.size()))));
+    }
+
+    function validAppearance(value) {
+      return value is map && value.keys().hasOnly(['width', 'height', 'material'])
+        && value.get('material', 'plastic') in ['wood', 'plastic']
+        && value.width is int && value.width >= 1 && value.width <= 550
+        && value.height is int && value.height >= 80 && value.height <= 940;
     }
 
     function isValidSnapshot(snap, expectedUid) {
       return snap is map
-        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper', 'finish', 'gift'])
+        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper', 'finish', 'gift', 'appearance'])
+        && (!('appearance' in snap) || validAppearance(snap.appearance))
         && snap.get('finish', 'SMOOTH') in ['SMOOTH', 'FOLDED', 'CREASED', 'RUMPLED']
         && snap.userId == expectedUid
         && snap.name is string

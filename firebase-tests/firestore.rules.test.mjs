@@ -519,3 +519,121 @@ test('V4 offers can only change on the caller’s frozen Paper and invalidate pr
   assert.deepEqual((await getDoc(event(bob))).data().creatorSnapshot.gift, gift);
   await assertFails(getDoc(event(stranger)));
 });
+
+test('packed Papers cap bytes, validate references and freeze two large Papers atomically', async () => {
+  const code = 'ABCDEFGHJKMNPQ23';
+  const alice = testEnv.authenticatedContext('alice').firestore();
+  const bob = testEnv.authenticatedContext('bob').firestore();
+  const stranger = testEnv.authenticatedContext('stranger').firestore();
+  const create = snap => setDoc(doc(alice, 'clipInvitations', code), openInviteDoc(code, 'alice', snap));
+  const assetKeys = Array.from({length: 14}, (_, i) => String.fromCharCode(97+i));
+  const assetLengths = '32768'.repeat(13) + '24576';
+  const assetBytes = Bytes.fromUint8Array(new Uint8Array(450560));
+  const record = '050000500010000180000';
+  const photoRefs = Array.from({length: 40}, (_, i) => assetKeys[i % 14]);
+  const paper = {style: 'grid', baseColor: '#FFE0B6', stickers: [],
+    packed: {assetKeys, assetBytes, assetLengths, photoRefs, photoPos: record.repeat(40),
+      stickerRefs: Array(24).fill('star'), stickerPos: '030000800010000360000'.repeat(24)}};
+  const aliceSnap = {userId: 'alice', name: 'Alice', paper, signature: 'none', gift: {kind: 'PHOTO', index: 39},
+    appearance: {width: 317, height: 575, material: 'wood'}};
+  const bobSnap = {userId: 'bob', name: 'Bob', paper, signature: 'none', finish: 'FOLDED',
+    appearance: {width: 380, height: 745, material: 'plastic'}};
+  const withPack = changes => ({...aliceSnap, paper: {...paper, packed: {...paper.packed, ...changes}}});
+  await assertFails(create(withPack({photoRefs: [...photoRefs.slice(0,39), 'z']})));
+  await assertFails(create(withPack({photoPos: '99999' + paper.packed.photoPos.slice(5)})));
+  await assertFails(create(withPack({photoPos: paper.packed.photoPos.slice(1)})));
+  await assertFails(create(withPack({assetBytes: Bytes.fromUint8Array(new Uint8Array(450561))})));
+  await assertFails(create(withPack({assetBytes: 'not bytes'})));
+  await assertFails(create(withPack({assetLengths: '00000'+assetLengths.slice(5)})));
+  await assertFails(create(withPack({stickerRefs: Array(25).fill('star'), stickerPos: record.repeat(25)})));
+  await assertFails(create({...aliceSnap, gift: {kind: 'PHOTO', index: 40}}));
+  await assertSucceeds(setDoc(doc(alice, 'users', 'alice'), {
+    uid: 'alice', name: 'Alice', paper, signature: 'none', createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+  }));
+  await assertFails(getDoc(doc(stranger, 'users', 'alice')));
+  await assertSucceeds(create(aliceSnap));
+  const guest = doc(bob, 'clipInvitations', code);
+  await assertSucceeds(updateDoc(guest, {
+    joinerUid: 'bob', joinerSnapshot: bobSnap, participantUids: arrayUnion('bob'), status: 'JOINED'
+  }));
+  await assertSucceeds(updateDoc(doc(alice, 'clipInvitations', code), {creatorConfirmed: true}));
+  await assertSucceeds(runTransaction(bob, async tx => {
+    await tx.get(guest);
+    tx.update(guest, {status: 'COMPLETED', joinerConfirmed: true, completedAt: serverTimestamp()});
+    tx.set(doc(bob, 'clipEvents', code), {id: code, invitationId: code, participantUids: ['alice', 'bob'],
+      creatorSnapshot: aliceSnap, joinerSnapshot: bobSnap, signatureIds: ['none', 'none'],
+      createdAt: serverTimestamp()});
+  }));
+  const memory = (await assertSucceeds(getDoc(doc(alice, 'clipEvents', code)))).data();
+  assert.equal(memory.creatorSnapshot.paper.packed.photoRefs.length, 40);
+  assert.equal(memory.creatorSnapshot.gift.index, 39);
+  assert.equal(memory.joinerSnapshot.finish, 'FOLDED');
+  await assertFails(getDoc(doc(stranger, 'clipEvents', code)));
+  await assertFails(updateDoc(doc(alice, 'clipEvents', code), {'creatorSnapshot.gift.index': 0}));
+});
+
+test('V4.2 binds geometry, material and expression to both original snapshots', async () => {
+  const code = 'ABCDEFGHJKMNPQ23';
+  const alice = testEnv.authenticatedContext('alice').firestore();
+  const bob = testEnv.authenticatedContext('bob').firestore();
+  const stranger = testEnv.authenticatedContext('stranger').firestore();
+  const ref = db => doc(db, 'clipInvitations', code);
+  const event = db => doc(db, 'clipEvents', code);
+  const wood = {width: 317, height: 575, material: 'wood'};
+  const plastic = {width: 380, height: 745, material: 'plastic'};
+  const own = {...snapshot('alice', 'Alice', 'star'), signature: 'none', finish: 'RUMPLED', appearance: wood};
+  const peer = {...snapshot('bob', 'Bob', 'moon'), signature: 'none', finish: 'FOLDED', appearance: plastic};
+  for (const invalid of [{...wood, width: 551}, {...wood, height: 79}, {...wood, width: 1.5},
+    {width: 317}, null, {...wood, material: 'unknown'}, {...wood, material: 2}, {...wood, strain: 86}]) {
+    await assertFails(setDoc(ref(alice), openInviteDoc(code, 'alice', {...own, appearance: invalid})));
+  }
+  await assertSucceeds(setDoc(ref(alice), openInviteDoc(code, 'alice', own)));
+  const join = {joinerUid: 'bob', joinerSnapshot: peer, participantUids: arrayUnion('bob'), status: 'JOINED'};
+  await assertFails(updateDoc(ref(bob), {...join, joinerSnapshot: {...peer, appearance: {...plastic, height: 941}}}));
+  await assertFails(updateDoc(ref(stranger), join));
+  await assertSucceeds(updateDoc(ref(bob), join));
+  await assertSucceeds(updateDoc(ref(alice), {creatorConfirmed: true}));
+  await assertFails(updateDoc(ref(alice), {
+    'creatorSnapshot.appearance.material': 'plastic', 'creatorSnapshot.gift': {kind: 'STICKER', index: 0},
+    creatorConfirmed: false, joinerConfirmed: false
+  }));
+  await assertFails(updateDoc(ref(bob), {'joinerSnapshot.appearance.width': 430}));
+  const complete = creatorSnapshot => runTransaction(bob, async tx => {
+    await tx.get(ref(bob));
+    tx.update(ref(bob), {status: 'COMPLETED', joinerConfirmed: true, completedAt: serverTimestamp()});
+    tx.set(event(bob), {id: code, invitationId: code, participantUids: ['alice', 'bob'],
+      creatorSnapshot, joinerSnapshot: peer, signatureIds: ['none', 'none'],
+      createdAt: serverTimestamp()});
+  });
+  await assertFails(complete({...own, appearance: plastic}));
+  await assertSucceeds(complete(own));
+  const memory = (await assertSucceeds(getDoc(event(alice)))).data();
+  assert.deepEqual(memory.creatorSnapshot, own);
+  assert.deepEqual(memory.joinerSnapshot, peer);
+  await assertFails(updateDoc(event(bob), {'joinerSnapshot.appearance.material': 'wood'}));
+  await assertFails(getDoc(event(stranger)));
+});
+
+test('larger photo and symbol placements are bounded in both Paper formats', async () => {
+  const db = testEnv.authenticatedContext('alice').firestore();
+  const ref = doc(db, 'clipInvitations', 'ABCDEFGHJKMNPQ23');
+  const bytes = Bytes.fromUint8Array(new Uint8Array(64));
+  const own = snapshot('alice', 'Alice', 'star');
+  const largeSticker = {...own.paper.stickers[0], scale: 2.5};
+  const largePhoto = {image: bytes, x: .3, y: .5, scale: 2.5, rotation: 0};
+  const legacy = {...own.paper, stickers: [largeSticker], photos: [largePhoto]};
+  const record = (scale, rotation) => '0500005000' + scale + rotation;
+  const packed = {style: 'cream', stickers: [], packed: {
+    assetKeys: ['a'], assetLengths: '00064', assetBytes: bytes,
+    photoRefs: ['a'], photoPos: record('25000', '180000'),
+    stickerRefs: ['star'], stickerPos: record('25000', '360000')
+  }};
+  const invitation = paper => setDoc(ref, openInviteDoc(ref.id, 'alice', {...own, paper}));
+  await assertFails(invitation({...legacy, stickers: [{...largeSticker, scale: 2.5001}]}));
+  await assertFails(invitation({...legacy, photos: [{...largePhoto, scale: 2.5001}]}));
+  await assertFails(invitation({...packed, packed: {...packed.packed, photoPos: record('25001', '180000')}}));
+  await assertFails(invitation({...packed, packed: {...packed.packed, stickerPos: record('25001', '360000')}}));
+  await assertSucceeds(invitation(legacy));
+  const otherRef = doc(db, 'clipInvitations', 'ABCDEFGHJKMNPQ24');
+  await assertSucceeds(setDoc(otherRef, openInviteDoc(otherRef.id, 'alice', {...own, paper: packed})));
+});

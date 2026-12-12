@@ -129,7 +129,7 @@ interface SocialBackend {
         expectedOther: PaperSnapshot
     ): InvitationRecord
 
-    suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord
+    suspend fun cancelInvitation(code: String, actorUid: String, onlyOpen: Boolean = false): InvitationRecord
     suspend fun queryArchiveEvents(uid: String): List<ClipEventRecord>
     suspend fun deleteAccountData(uid: String)
 }

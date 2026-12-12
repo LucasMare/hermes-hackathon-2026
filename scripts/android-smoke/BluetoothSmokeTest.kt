@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothManager
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.cliperoo.app.nfc.BleInvitation
+import com.cliperoo.app.nfc.NearbyDiscovery
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,4 +46,27 @@ class BluetoothSmokeTest {
         assertTrue(scanner.scanCallbacks.isEmpty())
         assertTrue(BleInvitation.activeResources().isEmpty())
     }
+    @Test fun nearbyScanStopsWhileTheGattClientOwnsTheRadioAndIgnoresOldCallbacks() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_SCAN,
+            android.Manifest.permission.BLUETOOTH_CONNECT)
+        val adapter = app.getSystemService(BluetoothManager::class.java).adapter
+        shadowOf(adapter).setState(BluetoothAdapter.STATE_ON)
+        val scanner = shadowOf(adapter.bluetoothLeScanner)
+        val main = shadowOf(Looper.getMainLooper())
+        val discovery = NearbyDiscovery(app, null, com.cliperoo.app.nfc.NearbyParticipants(42))
+        discovery.start()
+        val previous = scanner.scanCallbacks.single()
+        discovery.stopScan()
+        assertTrue(scanner.scanCallbacks.isEmpty())
+        discovery.start()
+        val active = scanner.scanCallbacks.single()
+        assertNotSame(previous, active)
+        previous.onScanFailed(3)
+        main.idle()
+        assertFalse(discovery.scanFailed)
+        discovery.close()
+        assertTrue(scanner.scanCallbacks.isEmpty())
+    }
+
 }

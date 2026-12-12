@@ -1,11 +1,15 @@
 package com.cliperoo.app.data
 
 import com.cliperoo.app.core.StickerGift
+import com.cliperoo.app.core.PaperCapacity
 import com.cliperoo.app.core.validPaperColor
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PhotoSticker
 import com.cliperoo.app.core.StickerImage
 import com.google.firebase.firestore.Blob
+import com.cliperoo.app.core.ClipperMaterial
+import com.cliperoo.app.core.PaperAppearance
+import com.cliperoo.app.core.PaperGeometry
 import com.cliperoo.app.core.PaperFinish
 import com.cliperoo.app.core.PaperSnapshot
 import com.cliperoo.app.core.Profile
@@ -57,7 +61,7 @@ internal class UnconfiguredSocialBackend(private val reason: String) : SocialBac
         expectedOwn: PaperSnapshot,
         expectedOther: PaperSnapshot
     ): InvitationRecord = throw SocialException.NotConfigured(reason)
-    override suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord =
+    override suspend fun cancelInvitation(code: String, actorUid: String, onlyOpen: Boolean): InvitationRecord =
         throw SocialException.NotConfigured(reason)
     override suspend fun queryArchiveEvents(uid: String): List<ClipEventRecord> =
         throw SocialException.NotConfigured(reason)
@@ -334,8 +338,8 @@ class FirestoreSocialBackend(
                             FirestoreFields.ID to code,
                             FirestoreFields.INVITATION_ID to code,
                             FirestoreFields.PARTICIPANT_UIDS to current.participantUids,
-                            FirestoreFields.CREATOR_SNAPSHOT to snapshotToMap(current.creatorSnapshot),
-                            FirestoreFields.JOINER_SNAPSHOT to snapshotToMap(joinerSnap),
+                            FirestoreFields.CREATOR_SNAPSHOT to checkNotNull(doc.get(FirestoreFields.CREATOR_SNAPSHOT)),
+                            FirestoreFields.JOINER_SNAPSHOT to checkNotNull(doc.get(FirestoreFields.JOINER_SNAPSHOT)),
                             FirestoreFields.SIGNATURE_IDS to listOf(
                                 current.creatorSnapshot.signature,
                                 joinerSnap.signature
@@ -363,7 +367,7 @@ class FirestoreSocialBackend(
         }
     }
 
-    override suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord =
+    override suspend fun cancelInvitation(code: String, actorUid: String, onlyOpen: Boolean): InvitationRecord =
         runFirebaseCall("Failed to cancel CLIP invitation") {
             val inviteRef = firestore.collection(FirestorePaths.CLIP_INVITATIONS).document(code)
             firestore.runTransaction<InvitationRecord> { tx ->
@@ -375,6 +379,7 @@ class FirestoreSocialBackend(
                 if (actorUid !in current.participantUids) {
                     throw SocialException.PermissionDenied("You are not a participant in this invitation.")
                 }
+                if (onlyOpen && current.status != InvitationStatus.OPEN) return@runTransaction current
                 when (current.status) {
                     InvitationStatus.COMPLETED ->
                         throw SocialException.InvitationAlreadyCompleted("Completed CLIP invitations cannot be cancelled.")
@@ -532,7 +537,12 @@ class FirestoreSocialBackend(
         val giftMap = map["gift"] as? Map<*, *>
         val gift = StickerGift.read(giftMap?.get("kind") as? String, (giftMap?.get("index") as? Number)?.toInt())
         return PaperSnapshot(userId = userId, name = name, signature = signature, paper = parsePaper(paperMap),
-            finish = PaperFinish.read(map["finish"] as? String), gift = gift)
+            finish = PaperFinish.read(map["finish"] as? String), gift = gift,
+            appearance = (map["appearance"] as? Map<*, *>)?.let { appearance ->
+                PaperGeometry.read(appearance["width"] as? Long, appearance["height"] as? Long)?.let { geometry ->
+                    PaperAppearance(geometry, ClipperMaterial.read(appearance["material"] as? String))
+                }
+            })
     }
 
     private fun snapshotToMap(snapshot: PaperSnapshot): Map<String, Any> = hashMapOf(
@@ -542,6 +552,13 @@ class FirestoreSocialBackend(
         FirestoreFields.PAPER to paperToMap(snapshot.paper)
     ).apply {
         snapshot.finish?.let { put("finish", it.name) }
+        snapshot.appearance?.let { appearance ->
+            put("appearance", buildMap {
+                put("width", appearance.geometry.width)
+                put("height", appearance.geometry.height)
+                appearance.material?.let { put("material", it.wireId) }
+            })
+        }
         snapshot.gift?.let { put("gift", mapOf("kind" to it.kind.name, "index" to it.index)) }
     }
 }
@@ -551,7 +568,17 @@ internal fun parsePaper(map: Map<String, Any?>): Paper {
     val style = (map[FirestoreFields.STYLE] as? String)
         ?.takeIf { it in SocialConstants.VALID_PAPER_STYLES }
         ?: "cream"
+    val baseColor = (map["baseColor"] as? String).validPaperColor()
+    val packed = map["packed"] as? Map<*, *>
+    if (packed != null) {
+        fun refs(field: String) = (packed.getValueFor(field) as List<*>).map { it as String }
+        val assets = unpackWireAssets(refs("assetKeys"), packed.getValueFor("assetLengths") as String,
+            (packed.getValueFor("assetBytes") as Blob).toBytes())
+        return PackedPaper(assets, refs("photoRefs"), packed.getValueFor("photoPos") as String,
+            refs("stickerRefs"), packed.getValueFor("stickerPos") as String).unpack(style, baseColor)
+    }
     val rawStickers = map[FirestoreFields.STICKERS] as? List<*> ?: emptyList<Any?>()
+    require(rawStickers.size <= PaperCapacity.LEGACY_PLACEMENTS)
     val stickers = rawStickers.mapNotNull { item ->
         val stickerMap = item as? Map<String, Any?> ?: return@mapNotNull null
         val id = stickerMap[FirestoreFields.STICKER_ID] as? String ?: return@mapNotNull null
@@ -561,17 +588,39 @@ internal fun parsePaper(map: Map<String, Any?>): Paper {
         Sticker(id = id, x = x, y = y, rotation = rotation, scale = (stickerMap["scale"] as? Number)?.toFloat() ?: 1f)
     }
     val rawPhotos = map["photos"] as? List<*> ?: emptyList<Any>()
-    require(rawPhotos.size <= PhotoSticker.MAX_COUNT)
+    require(rawPhotos.size <= PaperCapacity.LEGACY_PHOTOS &&
+        rawPhotos.size + rawStickers.size <= PaperCapacity.LEGACY_PLACEMENTS)
     val photos = rawPhotos.map { entry ->
         val photo = entry as Map<*, *>
         fun number(key: String) = (photo[key] as Number).toFloat()
         val image = StickerImage.fromBytes((photo["image"] as Blob).toBytes())
         PhotoSticker(image, number("x"), number("y"), number("scale"), number("rotation"))
     }
-    return Paper(style, stickers, photos, (map["baseColor"] as? String).validPaperColor())
+    return Paper(style, stickers, photos, baseColor)
 }
 
-internal fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>(
+private fun Map<*, *>.getValueFor(key: String) = requireNotNull(get(key))
+
+internal fun paperToMap(paper: Paper): Map<String, Any> {
+    require(PaperCapacity.fits(paper)) { PaperCapacity.MESSAGE }
+    if (PaperCapacity.packed(paper)) {
+        val packed = PackedPaper.pack(paper)
+        return mutableMapOf<String, Any>(
+            "style" to paper.style,
+            "stickers" to emptyList<Any>(),
+            "packed" to mapOf(
+                "assetKeys" to packed.assets.keys.toList(),
+                "assetLengths" to packed.assets.values.joinToString("") { it.byteCount.toString().padStart(5, '0') },
+                "assetBytes" to Blob.fromBytes(packWireAssets(packed.assets.values)),
+                "photoRefs" to packed.photoRefs, "photoPos" to packed.photoPos,
+                "stickerRefs" to packed.stickerRefs, "stickerPos" to packed.stickerPos
+            )
+        ).apply { paper.baseColor?.let { put("baseColor", it) } }
+    }
+    return legacyPaperToMap(paper)
+}
+
+private fun legacyPaperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>(
     FirestoreFields.STYLE to paper.style,
     FirestoreFields.STICKERS to paper.stickers.map { sticker ->
         hashMapOf<String, Any>(

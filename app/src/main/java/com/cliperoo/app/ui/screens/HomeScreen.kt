@@ -6,7 +6,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +37,7 @@ internal fun HomeScreen(
     draft: Profile?,
     socialStatus: SocialStatus,
     controller: AppController,
+    geometry: PaperGeometry,
     onSignIn: () -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
@@ -53,18 +53,14 @@ internal fun HomeScreen(
     val profile = draft ?: state.profile
     val editing = draft != null
     val live = controller.social.mode == Mode.LIVE
-    val ready = !live || socialStatus.signedIn
-    val canEdit = ready && !socialStatus.loading
+    val canEdit = !live || socialStatus.profileId == profile.id
+    val canSave = canEdit && !socialStatus.loading
     var expanded by rememberSaveable(profile.id) { mutableStateOf(false) }
     var selected by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
     var editorDialog by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
     var placementError by remember(profile.id) { mutableStateOf(false) }
-    var signIn by remember { mutableStateOf(false) }
     fun select(sticker: Sticker?) {
-        if (!canEdit) {
-            if (!ready) signIn = true
-            return
-        }
+        if (!canEdit || controller.state.value.profile.id != profile.id) return
         if (controller.paperDraft.value?.id != profile.id) {
             controller.beginPaperEdit()
             expanded = true
@@ -72,41 +68,41 @@ internal fun HomeScreen(
         selected = sticker?.id
     }
     fun removeSelected() {
-        val photo = profile.paper.photos.firstOrNull { it.image.id == selected }
-        val sticker = profile.paper.stickers.firstOrNull { it.id == selected }
-        if (photo != null) controller.removePhoto(photo.image)
-        if (sticker != null) controller.toggleSticker(sticker.id)
+        selected?.let(controller::removePaperPlacement)
         selected = null
     }
 
     BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val top = if (maxHeight < 360.dp) 42.dp else 54.dp
-        val pageHeight = (maxHeight - top - 31.dp).coerceIn(80.dp, 940.dp)
-        val pageWidth = minOf(maxWidth * .88f, 550.dp)
-        Box(Modifier.padding(top = top).size(pageWidth, pageHeight)) {
-            PaperSheet(
+        Box(Modifier.padding(top = notebookTop(maxHeight)).size(geometry.width.dp, geometry.height.dp)) {
+            if (canEdit) NotebookPaper(
                 paper = profile.paper,
                 wellbeing = state.wellbeing,
-                ownerName = profile.name,
-                showClipper = false,
-                height = pageHeight,
-                notebook = true,
+                owner = profile.name,
+                geometry = geometry,
+                material = material,
+                onClipperTap = { chooseMaterial = true },
                 selectedStickerId = selected.takeIf { editing },
                 onStickerTap = ::select,
-                onStickerTransform = if (canEdit) { sticker ->
-                    expanded = false
-                    controller.movePaperSticker(sticker.id, sticker.x, sticker.y, sticker.rotation, sticker.scale)
-                } else null
-            )
-            ClipperMascot(
-                mood = finish.expression,
-                available = state.wellbeing.available,
-                size = if (pageHeight < 300.dp) 64.dp else 83.dp,
-                showAura = false,
-                material = material,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = (-39).dp)
-                    .clickable(role = Role.Button, onClickLabel = "Choose Clipper material") { chooseMaterial = true }
-            )
+                onStickerTransform = { sticker ->
+                    if (controller.state.value.profile.id == profile.id) {
+                        expanded = false
+                        controller.movePaperSticker(sticker.id, sticker.x, sticker.y, sticker.rotation, sticker.scale)
+                    }
+                }
+            ) else {
+                Column(Modifier.align(Alignment.Center).paperTray().padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (socialStatus.error != null) {
+                        Text(socialStatus.error, color = DeskInk)
+                        TextButton(onSignIn, enabled = !socialStatus.loading) { Text("Try again") }
+                    } else if (socialStatus.loading) {
+                        Text("Opening your Paper…", color = DeskInk)
+                    } else {
+                        Text("Sign in to open your Paper", color = DeskInk)
+                        TextButton(onSignIn) { Text("Sign in") }
+                    }
+                }
+            }
             Column(
                 Modifier.align(Alignment.BottomCenter).offset(y = 22.dp).size(82.dp)
                     .shadow(7.dp, CircleShape).clip(CircleShape).background(DeskIvory)
@@ -125,74 +121,97 @@ internal fun HomeScreen(
             Text(it, Modifier.align(Alignment.TopCenter).padding(top = 10.dp), color = DeskInk,
                 style = MaterialTheme.typography.labelSmall)
         }
-        val trayWidth = if (maxWidth < 450.dp) maxWidth - 16.dp else 440.dp
+        val trayWidth = (maxWidth - 16.dp).coerceIn(0.dp, 444.dp)
         AnimatedVisibility(
             visible = editing && expanded,
             modifier = Modifier.align(Alignment.BottomCenter).width(trayWidth),
             enter = slideInVertically { it },
             exit = slideOutVertically { it }
         ) {
-            Surface(color = DeskIvory, shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
-                shadowElevation = 7.dp) {
-                Column(Modifier.heightIn(max = maxHeight * .74f).verticalScroll(rememberScrollState()).padding(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({ expanded = false }) { Text("Collapse") }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onCancel, enabled = !socialStatus.loading) { Text("Cancel") }
-                        TextButton(onSave, enabled = canEdit && draft != state.profile) { Text("Save") }
-                    }
-                    HorizontalDivider(color = DeskInk.copy(alpha = .2f))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        StickerStudio(controller, profile.id, canEdit, Modifier.weight(1f)) {
-                            selected = it
-                            expanded = false
-                        }
-                        TextButton({ editorDialog = "design" }, enabled = canEdit) { Text("Paper design") }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton({ editorDialog = "color" }, enabled = canEdit) { Text("Custom color") }
-                        TextButton({ editorDialog = "received"; placementError = false }, enabled = canEdit) { Text("Received stickers") }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton({ editorDialog = "name" }, enabled = canEdit) { Text("Edit name") }
-                        if (selected != null) TextButton(::removeSelected, enabled = canEdit) { Text("Remove selected sticker") }
-                    }
-                    socialStatus.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Column(
+                Modifier.paperTray().heightIn(max = maxHeight * .74f).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TrayAction("Edit name", { editorDialog = "name" }, enabled = canEdit)
+                    Spacer(Modifier.weight(1f))
+                    TrayAction("Collapse", { expanded = false }, icon = TrayIcon.COLLAPSE)
                 }
+                val twoColumns = trayWidth < 330.dp ||
+                    androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
+                val customization: @Composable RowScope.() -> Unit = {
+                    TrayTool("Paper design", TrayIcon.PAPER, canEdit, { editorDialog = "design" }, Modifier.weight(1f))
+                    TrayTool("Custom color", TrayIcon.COLOR, canEdit, { editorDialog = "color" }, Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    StickerStudio(controller, profile.id, canEdit, Modifier.weight(1f)) {
+                        selected = it
+                        expanded = false
+                    }
+                    TrayTool("Received stickers", TrayIcon.STICKERS, canEdit, {
+                        editorDialog = "received"
+                        placementError = false
+                    }, Modifier.weight(1f))
+                    if (!twoColumns) customization()
+                }
+                if (twoColumns) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    content = customization)
+                if (profile.paper.stickers.isNotEmpty() || profile.paper.photos.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TrayAction("Remove all stickers", { editorDialog = "removeAll" },
+                            modifier = Modifier.weight(1f, fill = selected == null),
+                            enabled = canEdit, destructive = true, icon = TrayIcon.TRASH)
+                        if (selected != null) TrayAction("Remove selected sticker", ::removeSelected,
+                            modifier = Modifier.weight(1f), enabled = canEdit, destructive = true)
+                    }
+                }
+                HorizontalDivider(color = DeskInk.copy(alpha = .19f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TrayAction("Discard", onCancel, enabled = !socialStatus.loading, destructive = true)
+                    Spacer(Modifier.width(6.dp))
+                    TrayAction("Save Paper", onSave, enabled = canSave && draft != state.profile, primary = true)
+                }
+                socialStatus.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }
         AnimatedVisibility(
             visible = editing && !expanded,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = trayWidth),
             enter = slideInVertically { it },
             exit = slideOutVertically { it }
         ) {
-            Surface(color = DeskIvory, shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp),
-                shadowElevation = 6.dp) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (socialStatus.error != null) Text(socialStatus.error, Modifier.widthIn(max = trayWidth).padding(8.dp),
-                        color = MaterialTheme.colorScheme.error)
-                    Row {
-                        TextButton({ expanded = true }) { Text("Tools") }
-                        TextButton(onSave, enabled = canEdit && draft != state.profile) { Text("Save") }
-                        TextButton(onCancel, enabled = !socialStatus.loading) { Text("Cancel") }
-                    }
+            Column(Modifier.paperTray().padding(horizontal = 7.dp, vertical = 3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                socialStatus.error?.let {
+                    Text(it, Modifier.padding(5.dp), color = MaterialTheme.colorScheme.error)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TrayAction("Tools", { expanded = true }, Modifier.weight(1f, fill = false), icon = TrayIcon.TOOLS)
+                    TrayAction("Discard", onCancel, Modifier.weight(1f, fill = false),
+                        enabled = !socialStatus.loading, destructive = true)
+                    TrayAction("Save Paper", onSave, Modifier.weight(1.25f, fill = false),
+                        enabled = canSave && draft != state.profile, primary = true)
                 }
             }
         }
 
     }
 
-    if (signIn && !ready) AlertDialog(
-        onDismissRequest = { signIn = false },
-        title = { Text("Sign in to edit your Paper") },
-        text = { socialStatus.error?.let { Text(it) } },
-        confirmButton = { TextButton(onSignIn, enabled = !socialStatus.loading) { Text("Sign in") } },
-        dismissButton = { TextButton({ signIn = false }) { Text("Close") } }
-    )
-
     if (editing) when (editorDialog) {
+        "removeAll" -> AlertDialog(
+            onDismissRequest = { editorDialog = null },
+            title = { Text("Remove all stickers from your Paper?") },
+            containerColor = DeskIvory,
+            dismissButton = { TrayAction("Cancel", { editorDialog = null }) },
+            confirmButton = {
+                TrayAction("Remove all", {
+                    controller.removeAllPaperPlacements()
+                    selected = null
+                    editorDialog = null
+                }, enabled = canEdit, destructive = true, icon = TrayIcon.TRASH)
+            }
+        )
         "design" -> AlertDialog(
             onDismissRequest = { editorDialog = null },
             title = { Text("Paper design") },
@@ -213,11 +232,12 @@ internal fun HomeScreen(
             }
             ReceivedStickerPicker(received, placementError, { editorDialog = null }) { photo, symbol ->
                 val result = if (photo != null) {
-                    profile.paper.photos.any { it.image.id == photo.id } ||
-                        controller.placePhoto(PhotoSticker(photo, .49f, .43f))
+                    controller.placePhoto(PhotoSticker(photo, .49f, .43f))
                 } else symbol != null && controller.placeReceivedSticker(symbol)
                 if (result) {
-                    selected = photo?.id ?: symbol
+                    val placements = checkNotNull(controller.paperDraft.value).paper
+                    selected = if (photo != null) photoPlacementKey(placements.photos.lastIndex)
+                        else stickerPlacementKey(placements.stickers.lastIndex)
                     editorDialog = null
                     expanded = false
                 } else placementError = true

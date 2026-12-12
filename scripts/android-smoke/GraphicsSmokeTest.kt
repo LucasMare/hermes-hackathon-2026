@@ -63,8 +63,8 @@ class GraphicsSmokeTest {
 
     @Test fun realClipperAssetsCoverBothMaterialsAndTheOverlayReadsTheSelection() {
         val appearance = com.cliperoo.app.ui.components.ClipperAppearance
-        val wooden = com.cliperoo.app.ui.components.ClipperMaterial.WOODEN
-        val ids = com.cliperoo.app.ui.components.ClipperMaterial.entries.flatMap { material ->
+        val wooden = com.cliperoo.app.core.ClipperMaterial.WOODEN
+        val ids = com.cliperoo.app.core.ClipperMaterial.entries.flatMap { material ->
             ClipperMood.entries.map { mood ->
                 com.cliperoo.app.ui.components.clipperDrawableFor(mood, material)
             }
