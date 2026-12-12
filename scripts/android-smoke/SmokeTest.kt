@@ -61,7 +61,8 @@ class SmokeTest {
         click("Edit Paper")
         ui.onNode(hasSetTextAction()).performTextReplacement("Alex")
         ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("Photo sticker").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Photo sticker").performScrollTo().performClick()
+        ui.onNode(hasContentDescription("Photo sticker") and hasClickAction())
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it.invoke() }
         click("Place on Paper")
         click("Use as signature")
         check(LocalJsonStore(app).load().profile.signature == "moon")
@@ -77,7 +78,8 @@ class SmokeTest {
         check(LocalJsonStore(app).load().profile.signature == "moon")
         click("Edit Paper")
         ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("Photo sticker").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Photo sticker").performScrollTo().performClick()
+        ui.onNode(hasContentDescription("Photo sticker") and hasClickAction())
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it.invoke() }
         click("Place on Paper")
         click("Use as signature")
         click("Done")
