@@ -21,6 +21,14 @@ import org.robolectric.annotation.LooperMode
 // Robolectric does not run AndroidX Startup's WorkManager provider.
 class TestApp : Application(), Configuration.Provider {
     override val workManagerConfiguration get() = Configuration.Builder().build()
+
+    override fun onCreate() {
+        super.onCreate()
+        // The JVM sandbox reuses AndroidX classes while replacing the Application between tests.
+        org.robolectric.util.ReflectionHelpers.setStaticField(
+            androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory::class.java, "_instance", null,
+        )
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

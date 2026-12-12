@@ -1,9 +1,7 @@
 package com.cliperoo.app
 
-import android.app.Application
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.work.Configuration
 import com.cliperoo.app.data.LocalJsonStore
 import org.junit.Before
 import org.junit.Rule
@@ -14,13 +12,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 
-class OnboardingTestApp : Application(), Configuration.Provider {
-    override val workManagerConfiguration get() = Configuration.Builder().build()
-}
-
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = OnboardingTestApp::class, sdk = [34], qualifiers = "w412dp-h900dp")
+@Config(application = TestApp::class, sdk = [34], qualifiers = "w412dp-h900dp")
 @LooperMode(LooperMode.Mode.PAUSED)
 class OnboardingSmokeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
