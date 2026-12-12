@@ -69,7 +69,7 @@ internal fun Modifier.paperStickerGestures(
     select: ((Sticker?) -> Unit)?,
     transform: ((Sticker) -> Unit)?,
 ): Modifier {
-    if (select == null || transform == null) return this
+    if (select == null) return this
     val latestPlacements by rememberUpdatedState(placements)
     val latestSelection by rememberUpdatedState(selected)
     val onSelect by rememberUpdatedState(select)
@@ -123,14 +123,14 @@ internal fun Modifier.paperStickerGestures(
                 val changed = pan.getDistance() > slop || abs(1f - zoom) * radius > slop ||
                     abs(turn) * PI.toFloat() / 180f * radius > slop
                 val current = sticker
-                if (current != null && (moving || changed)) {
+                if (current != null && onTransform != null && (moving || changed)) {
                     val pivot = event.calculateCentroid(useCurrent = false)
                     if (!moving) onSelect(current)
                     val next = if (moving) geometry.transform(current, pivot, delta, factor, rotation)
                         else geometry.transform(current, pivot - previousPan, pan, zoom, turn)
                     moving = true
                     sticker = next
-                    onTransform(next)
+                    onTransform?.invoke(next)
                     event.changes.forEach { it.consume() }
                 } else {
                     if (changed) canTap = false

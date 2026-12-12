@@ -30,6 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -94,6 +98,7 @@ fun PaperSheet(
     finish: com.cliperoo.app.core.PaperFinish = com.cliperoo.app.core.PaperFinish.from(wellbeing),
     clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC,
     onClipperTap: (() -> Unit)? = null,
+    notebook: Boolean = false,
 ) {
     val targetStrain = finish.crease * 100f
     val animatedStrain by animateFloatAsState(
@@ -141,7 +146,7 @@ fun PaperSheet(
             .semantics { contentDescription = accessibilityText }
     ) {
         // Subtle desk shadow sheet underneath for stacked tactile feel
-        if (!compact) {
+        if (!compact && !notebook) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -162,11 +167,11 @@ fun PaperSheet(
                 .fillMaxWidth()
                 .height(height)
                 .align(Alignment.BottomCenter)
-    ,
+                .then(if (notebook) Modifier.notebookBacking(weatheredBg, weatheredEdge) else Modifier),
             shape = RoundedCornerShape(2.dp),
-            color = weatheredBg,
-            border = BorderStroke(1.2.dp, weatheredEdge),
-            shadowElevation = if (compact) 1.dp else 3.dp
+            color = if (notebook) Color.Transparent else weatheredBg,
+            border = if (notebook) null else BorderStroke(1.2.dp, weatheredEdge),
+            shadowElevation = if (notebook) 0.dp else if (compact) 1.dp else 3.dp
         ) {
             BoxWithConstraints(
                 modifier = Modifier
@@ -183,15 +188,19 @@ fun PaperSheet(
 
                 // Paper grain, frame, dog-ear corner, and progressive 3D creases
                 Canvas(Modifier.fillMaxSize()) {
-                    drawPaperPattern(paper, weatheredBg)
-                    drawPaperTextureAndFrame(
-                        edgeColor = weatheredEdge,
-                        strainFraction = strainFraction,
-                        compact = compact
-                    )
-                    if (strainFraction > 0.04f) {
-                        drawPaperCreases(strainFraction = strainFraction)
+                    val texture: DrawScope.() -> Unit = {
+                        drawPaperPattern(paper, weatheredBg)
+                        drawPaperTextureAndFrame(weatheredEdge, strainFraction, compact)
+                        if (strainFraction > 0.04f) drawPaperCreases(strainFraction)
                     }
+                    if (notebook) {
+                        val margin = 14.dp.toPx()
+                        val openings = notebookHoles(size.width + margin * 2, size.height + margin * 2, 9.dp.toPx())
+                        val holes = Path()
+                        openings.forEach { holes.addOval(it.translate(Offset(-margin, -margin))) }
+                        clipPath(holes, ClipOp.Difference, block = texture)
+                    } else texture()
+
                 }
 
                 // Normalized travel is the space left after accounting for the sticker footprint.
@@ -411,5 +420,32 @@ private fun DrawScope.drawPaperCreases(strainFraction: Float) {
             center = Offset(w * 0.22f, h * 0.74f),
             style = Stroke(width = 2.dp.toPx())
         )
+    }
+}
+
+
+private fun notebookHoles(width: Float, height: Float, maxRadius: Float): List<Rect> {
+    val radius = minOf(maxRadius, height * .04f, width * .04f)
+    val x = width * .073f
+    return List(7) { index ->
+        val y = height * (.095f + index * .135f)
+        Rect(x - radius, y - radius, x + radius, y + radius)
+    }
+}
+
+private fun Modifier.notebookBacking(background: Color, edge: Color) = drawWithCache {
+    val openings = notebookHoles(size.width, size.height, 9.dp.toPx())
+    val holes = Path().apply { openings.forEach(::addOval) }
+    onDrawBehind {
+        clipPath(holes, ClipOp.Difference) {
+            drawRect(Color.Black.copy(alpha = .20f), topLeft = Offset(2.dp.toPx(), 4.dp.toPx()))
+        }
+        clipPath(holes, ClipOp.Difference) {
+            drawRect(Brush.verticalGradient(listOf(background, lerp(background, edge, .16f))))
+            drawRect(edge, style = Stroke(1.dp.toPx()))
+        }
+        openings.forEach { hole ->
+            drawCircle(Color.Black.copy(alpha = .23f), hole.width / 2f, hole.center, style = Stroke(1.1.dp.toPx()))
+        }
     }
 }

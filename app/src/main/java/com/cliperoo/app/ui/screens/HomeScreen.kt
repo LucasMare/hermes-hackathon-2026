@@ -1,59 +1,104 @@
 package com.cliperoo.app.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.LocalState
-import com.cliperoo.app.ui.components.ClipperAppearance
-import com.cliperoo.app.ui.components.MountedPaper
 import com.cliperoo.app.core.PaperFinish
-import com.cliperoo.app.ui.components.clipperDialogue
-import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
+import com.cliperoo.app.ui.components.*
+import com.cliperoo.app.ui.theme.*
 
 @Composable
-fun HomeScreen(state: LocalState, onOpenPaper: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HomeScreen(
+    state: LocalState,
+    onOpenPaper: () -> Unit,
+    onSettings: () -> Unit,
+    onClip: () -> Unit,
+    modeLabel: String?,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var material by remember(context) { mutableStateOf(ClipperAppearance.read(context)) }
-    var previousStrain by remember { mutableIntStateOf(state.wellbeing.strain) }
-    var isRecovering by remember { mutableStateOf(false) }
+    var chooseMaterial by remember { mutableStateOf(false) }
+    val finish = PaperFinish.from(state.wellbeing)
 
-    LaunchedEffect(state.wellbeing.strain) {
-        if (state.wellbeing.strain < previousStrain) {
-            isRecovering = true
-        } else if (state.wellbeing.strain > previousStrain) {
-            isRecovering = false
-        }
-        previousStrain = state.wellbeing.strain
-    }
-
-    val dialogue = clipperDialogue(
-        wellbeing = state.wellbeing,
-        userName = state.profile.name,
-        selectedAppsCount = state.selectedApps.size,
-        isRecovering = isRecovering
-    )
-
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("My Paper", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-            TextButton(onClick = onOpenPaper) { Text("Edit Paper") }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            MountedPaper(state.profile.paper, state.profile.name,
-                PaperFinish.from(state.wellbeing), maxHeight = (maxWidth * 1.2f).coerceIn(260.dp, 490.dp),
+    BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val top = if (maxHeight < 360.dp) 42.dp else 54.dp
+        val pageHeight = (maxHeight - top - 31.dp).coerceIn(80.dp, 940.dp)
+        val pageWidth = minOf(maxWidth * .88f, 550.dp)
+        Box(Modifier.padding(top = top).size(pageWidth, pageHeight)) {
+            PaperSheet(
+                paper = state.profile.paper,
+                wellbeing = state.wellbeing,
+                ownerName = state.profile.name,
+                showClipper = false,
+                height = pageHeight,
+                notebook = true,
+                onStickerTap = { onOpenPaper() }
+            )
+            ClipperMascot(
+                mood = finish.expression,
                 available = state.wellbeing.available,
-                modifier = Modifier.clickable(onClickLabel = "Edit Paper", onClick = onOpenPaper),
-                clipperMaterial = material,
-                onClipperTap = {
-                    material = material.alternative
-                    ClipperAppearance.save(context, material)
-                })
+                size = if (pageHeight < 300.dp) 64.dp else 83.dp,
+                showAura = false,
+                material = material,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = (-39).dp)
+                    .clickable(role = Role.Button, onClickLabel = "Choose Clipper material") { chooseMaterial = true }
+            )
+            Column(
+                Modifier.align(Alignment.BottomCenter).offset(y = 22.dp).size(82.dp)
+                    .shadow(7.dp, CircleShape).clip(CircleShape).background(DeskIvory)
+                    .border(1.dp, DeskInk.copy(alpha = .22f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onClip),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                ClipInkIcon(tint = DeskInk, size = 25.dp)
+                Text("Clip-it", color = DeskInk, style = MaterialTheme.typography.labelLarge)
+            }
         }
-        Text(dialogue, Modifier.padding(horizontal = 6.dp, vertical = 8.dp), style = HandwrittenNoteStyle)
+        TextButton(onClick = onSettings, modifier = Modifier.align(Alignment.TopStart).padding(start = 16.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = DeskInk)) { Text("Settings") }
+        modeLabel?.let {
+            Text(it, Modifier.align(Alignment.TopCenter).padding(top = 10.dp), color = DeskInk,
+                style = MaterialTheme.typography.labelSmall)
+        }
     }
+
+    if (chooseMaterial) AlertDialog(
+        onDismissRequest = { chooseMaterial = false },
+        title = { Text("Clipper material") },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                listOf(ClipperMaterial.WOODEN, ClipperMaterial.PLASTIC).forEach { option ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(material == option, role = Role.RadioButton) {
+                            ClipperAppearance.save(context, option)
+                            material = option
+                            chooseMaterial = false
+                        },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ClipperMascot(finish.expression, size = 54.dp, showAura = false, material = option)
+                        Text(option.title, Modifier.padding(start = 10.dp).weight(1f))
+                        RadioButton(material == option, onClick = null)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ chooseMaterial = false }) { Text("Close") } }
+    )
 }

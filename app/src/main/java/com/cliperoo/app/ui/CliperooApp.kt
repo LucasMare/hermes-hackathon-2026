@@ -1,6 +1,18 @@
 package com.cliperoo.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.Role
+import com.cliperoo.app.ui.theme.DeskInk
+import com.cliperoo.app.ui.theme.DeskIvory
+import com.cliperoo.app.ui.theme.DeskOrange
+import com.cliperoo.app.ui.theme.woodDesk
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.key
@@ -15,9 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
@@ -42,9 +51,7 @@ import com.cliperoo.app.core.AppController
 import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.WellbeingState
-import com.cliperoo.app.ui.components.AppsInkIcon
 import com.cliperoo.app.ui.components.ArchiveInkIcon
-import com.cliperoo.app.ui.components.ClipInkIcon
 import com.cliperoo.app.ui.components.PaperInkIcon
 import com.cliperoo.app.ui.components.PaperSheet
 import com.cliperoo.app.ui.screens.AppsScreen
@@ -94,6 +101,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
         settings.edit().putBoolean(welcomeKey, true).apply()
         showOnboarding = false
     }
+    var clipReturn by rememberSaveable { mutableStateOf(CliperooTab.HOME) }
     var currentTab by rememberSaveable { mutableStateOf(CliperooTab.HOME.name) }
     val paperDraft by controller.paperDraft.collectAsStateWithLifecycle()
     val draft = paperDraft?.takeIf { it.id == state.profile.id }
@@ -139,6 +147,9 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
             fun moveTo(target: CliperooTab) {
                 if (activeTab == CliperooTab.PAPER && target != CliperooTab.PAPER) controller.discardPaperEdit()
                 if (target == CliperooTab.PAPER) controller.beginPaperEdit()
+                if (target == CliperooTab.CLIP && activeTab != CliperooTab.CLIP) {
+                    clipReturn = if (activeTab == CliperooTab.ARCHIVE) CliperooTab.ARCHIVE else CliperooTab.HOME
+                }
                 currentTab = target.name
             }
 
@@ -168,54 +179,58 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
             }
 
             BackHandler(enabled = activeTab != CliperooTab.HOME) {
-                requestTabChange(if (activeTab == CliperooTab.DEVELOPER) CliperooTab.APPS else CliperooTab.HOME)
+                requestTabChange(when (activeTab) {
+                    CliperooTab.DEVELOPER -> CliperooTab.APPS
+                    CliperooTab.CLIP -> clipReturn
+                    else -> CliperooTab.HOME
+                })
             }
             Scaffold(
                 containerColor = CliperooColors.DeskBackground,
                 snackbarHost = { if (activeTab == CliperooTab.CLIP) SnackbarHost(clipFeedback) },
                 bottomBar = {
-                    Column {
-                        HorizontalDivider(color = CliperooColors.DeskBorder, thickness = 1.dp)
-                        NavigationBar(
-                            containerColor = CliperooColors.DeskSurfaceElevated,
-                            tonalElevation = 0.dp
-                        ) {
-                            listOf(CliperooTab.HOME, CliperooTab.CLIP, CliperooTab.ARCHIVE).forEach { tab ->
-                                val selected = activeTab == tab || (tab == CliperooTab.HOME && activeTab in listOf(CliperooTab.PAPER, CliperooTab.APPS))
-                                val iconTint = if (selected) CliperooColors.SageDeep else CliperooColors.MutedInk
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { requestTabChange(tab) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = CliperooColors.SageDeep,
-                                        selectedTextColor = CliperooColors.SageDeep,
-                                        indicatorColor = CliperooColors.SageSoft,
-                                        unselectedIconColor = CliperooColors.MutedInk,
-                                        unselectedTextColor = CliperooColors.MutedInk
-                                    ),
-                                    icon = {
-                                        when (tab) {
-                                            CliperooTab.HOME -> PaperInkIcon(tint = iconTint, filled = selected)
-                                            CliperooTab.PAPER -> PaperInkIcon(tint = iconTint, filled = selected)
-                                            CliperooTab.CLIP -> ClipInkIcon(tint = CliperooColors.SageDeep, size = 30.dp, filled = true)
-                                            CliperooTab.ARCHIVE -> ArchiveInkIcon(tint = iconTint, filled = selected)
-                                            CliperooTab.APPS, CliperooTab.DEVELOPER -> AppsInkIcon(tint = iconTint, filled = selected)
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
-                                        )
+                    Column(Modifier.fillMaxWidth().background(DeskInk).navigationBarsPadding()) {
+                        HorizontalDivider(color = DeskOrange.copy(alpha = .38f))
+                        Row(Modifier.fillMaxWidth().selectableGroup()) {
+                            listOf(CliperooTab.HOME, CliperooTab.ARCHIVE).forEach { tab ->
+                                val selected = when (tab) {
+                                    CliperooTab.HOME -> activeTab != CliperooTab.ARCHIVE && (activeTab != CliperooTab.CLIP || clipReturn == tab)
+                                    else -> activeTab == tab || (activeTab == CliperooTab.CLIP && clipReturn == tab)
+                                }
+                                Column(
+                                    Modifier.weight(1f).heightIn(min = 60.dp)
+                                        .selectable(selected, role = Role.Tab) { requestTabChange(tab) }
+                                        .padding(vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Box(Modifier.size(31.dp).background(
+                                        if (selected) DeskOrange else DeskInk, CircleShape),
+                                        contentAlignment = Alignment.Center) {
+                                        val tint = if (selected) DeskInk else DeskIvory
+                                        if (tab == CliperooTab.HOME) PaperInkIcon(tint = tint)
+                                        else ArchiveInkIcon(tint = tint)
                                     }
-                                )
+                                    Text(tab.label, color = DeskIvory, style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                         }
                     }
                 }
             ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+                val notebook = activeTab == CliperooTab.HOME
+                Box(Modifier.fillMaxSize().then(if (notebook) Modifier.woodDesk() else Modifier).padding(padding),
+                    contentAlignment = Alignment.TopCenter) {
+                    if (notebook) {
+                        HomeScreen(state, onOpenPaper = { requestTabChange(CliperooTab.PAPER) },
+                            onSettings = { requestTabChange(CliperooTab.APPS) },
+                            onClip = { requestTabChange(CliperooTab.CLIP) },
+                            modeLabel = listOfNotNull(
+                                "Demo habits".takeIf { controller.wellbeing.mode == Mode.DEMO },
+                                "Demo CLIP".takeIf { !isLiveSocial }
+                            ).joinToString(" · ").ifBlank { null })
+                    } else
+
                     Column(
                         modifier = Modifier
                             .widthIn(max = 600.dp)
@@ -231,9 +246,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text("cliperoo.", style = MaterialTheme.typography.titleLarge)
-                            if (activeTab == CliperooTab.HOME) {
-                                TextButton(onClick = { requestTabChange(CliperooTab.APPS) }) { Text("Settings") }
-                            } else if (activeTab in listOf(CliperooTab.PAPER, CliperooTab.APPS)) {
+                            if (activeTab in listOf(CliperooTab.PAPER, CliperooTab.APPS)) {
                                 TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
                             }
                         }
@@ -251,10 +264,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                         key(activeTab) {
                             val tab = activeTab
                             when (tab) {
-                                CliperooTab.HOME -> HomeScreen(
-                                    state = state,
-                                    onOpenPaper = { requestTabChange(CliperooTab.PAPER) }
-                                )
+                                CliperooTab.HOME -> Unit
                                 CliperooTab.PAPER -> PaperEditorScreen(
                                     state = draft?.let { state.copy(profile = it) } ?: state,
                                     socialStatus = socialStatus,
