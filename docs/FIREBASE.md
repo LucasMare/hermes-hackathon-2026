@@ -7,3 +7,10 @@
 6. Test with Firebase Emulator Suite and rules unit tests: unauthenticated read/write denied; stranger denied; self-CLIP denied; third participant denied; expired invite rejected; one-party confirmation insufficient; cannot spoof snapshot; repeated completion creates one event; archives private; completed event immutable. Then test two devices. Initial firestore.rules intentionally denies all. Never replace with test-mode rules in shared project.
 
 References: https://firebase.google.com/docs/android/setup ; https://firebase.google.com/docs/firestore/security/rules-conditions ; https://firebase.google.com/docs/firestore/manage-data/transactions ; https://firebase.google.com/docs/emulator-suite ; https://firebase.google.com/docs/auth/android/anonymous-auth
+
+## Implemented files on `feat/social`
+- `firestore.rules`, `firestore.indexes.json`, `firebase.json`: Participant-scoped security rules with `getAfter`/`existsAfter` atomic `clipEvents` creation, `request.time` TTL checks, and default deny.
+- `firebase-tests/firestore.rules.test.mjs`: Emulator Suite security rule tests.
+- `app/src/main/java/com/cliperoo/app/data/`: `SocialModels.kt`, `ClipQrCodec.kt`, `SocialBackend.kt`, `FirebaseClientProvider.kt`, `FirestoreSocialBackend.kt`, `FirebaseSocialGateway.kt`.
+- `app/src/test/java/com/cliperoo/app/data/`: `InMemorySocialBackend.kt`, `FirebaseSocialGatewayTest.kt`, `ClipQrCodecTest.kt`.
+- See `docs/SOCIAL_INTEGRATION.md` for Firebase setup, Emulator test commands, and Integration Lead wiring steps.
