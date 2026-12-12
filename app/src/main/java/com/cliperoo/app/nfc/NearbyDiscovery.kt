@@ -7,7 +7,6 @@ import android.bluetooth.le.*
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelUuid
 import android.os.SystemClock
 import java.nio.ByteBuffer
 import java.security.SecureRandom
@@ -59,7 +58,7 @@ internal fun nearbySelection(peers: List<NearbyBeacon>, selected: Long?): Nearby
     if (selected == null) peers.singleOrNull() else peers.firstOrNull { it.id == selected }
 
 private const val DISCOVERY_MARKER = 0xffff
-internal fun nearbyScanResponse(beacon: NearbyBeacon): AdvertiseData = AdvertiseData.Builder()
+internal fun nearbyAdvertisement(beacon: NearbyBeacon): AdvertiseData = AdvertiseData.Builder()
     .addManufacturerData(DISCOVERY_MARKER, beacon.encode()).build()
 
 internal data class NearbyPeer(val beacon: NearbyBeacon, val device: BluetoothDevice, val lastSeen: Long)
@@ -72,7 +71,7 @@ internal class NearbyDiscovery(context: Context, private val id: Long) : AutoClo
     private val advertiser = if (context.hasBlePermissions(true)) runCatching { adapter?.bluetoothLeAdvertiser }.getOrNull() else null
     private val handler = Handler(Looper.getMainLooper())
     private var closed = false
-    private var scanning = false
+    private var scan: ScanCallback? = null
     private var advertised: NearbyBeacon? = null
     private var scout: AdvertiseCallback? = null
     private var advertiseFailed = false
@@ -82,11 +81,11 @@ internal class NearbyDiscovery(context: Context, private val id: Long) : AutoClo
     val canAdvertise get() = advertiser != null && !advertiseFailed
     val canScan get() = scanner != null && !scanFailed
 
-    private val scan = object : ScanCallback() {
+    private fun scanCallback() = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val beacon = NearbyBeacon.decode(result.scanRecord?.getManufacturerSpecificData(DISCOVERY_MARKER)) ?: return
             handler.post {
-                if (!closed && beacon.id != id && (seen.containsKey(beacon.id) || seen.size < 18)) {
+                if (!closed && scan === this && beacon.id != id && (seen.containsKey(beacon.id) || seen.size < 18)) {
                     seen[beacon.id] = NearbyPeer(beacon, result.device, SystemClock.elapsedRealtime())
                 }
             }
@@ -94,8 +93,9 @@ internal class NearbyDiscovery(context: Context, private val id: Long) : AutoClo
 
         override fun onScanFailed(errorCode: Int) {
             handler.post {
-                if (!closed) {
+                if (!closed && scan === this) {
                     scanFailed = true
+                    stopScan()
                     ProximityDiagnostics.record("Nearby scan callback failed status=$errorCode")
                 }
             }
@@ -103,18 +103,29 @@ internal class NearbyDiscovery(context: Context, private val id: Long) : AutoClo
     }
 
     fun start() {
-        if (scanner == null) return
+        if (scanner == null || scan != null || scanFailed || closed) return
         if (!BleInvitation.scanBudget.take(SystemClock.elapsedRealtime())) {
             scanFailed = true
             return
         }
         try {
-            scanner.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleInvitation.SERVICE)).build()),
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
-            scanning = true
+            val callback = scanCallback()
+            scan = callback
+            scanner.startScan(listOf(ScanFilter.Builder()
+                .setManufacturerData(DISCOVERY_MARKER, byteArrayOf(0x43, 0x4c, 1)).build()),
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+            ProximityDiagnostics.record("Nearby scan started")
         } catch (_: RuntimeException) {
             scanFailed = true
+            stopScan()
         }
+    }
+
+    fun stopScan() {
+        val callback = scan ?: return
+        scan = null
+        runCatching { scanner?.stopScan(callback) }
+        ProximityDiagnostics.record("Nearby scan stopped")
     }
 
     fun peers(now: Long): List<NearbyPeer> {
@@ -143,8 +154,7 @@ internal class NearbyDiscovery(context: Context, private val id: Long) : AutoClo
             advertiser?.startAdvertising(
                 AdvertiseSettings.Builder().setConnectable(false)
                     .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(),
-                AdvertiseData.Builder().addServiceUuid(ParcelUuid(BleInvitation.SERVICE)).build(),
-                nearbyScanResponse(data), callback
+                nearbyAdvertisement(data), callback
             )
         }.onFailure { advertiseFailed = true }
     }
@@ -153,7 +163,7 @@ internal class NearbyDiscovery(context: Context, private val id: Long) : AutoClo
         if (closed) return
         beacon(null)
         closed = true
-        if (scanning) runCatching { scanner?.stopScan(scan) }
+        stopScan()
         handler.removeCallbacksAndMessages(null)
     }
 }

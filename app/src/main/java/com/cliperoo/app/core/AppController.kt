@@ -89,10 +89,13 @@ class AppController(
     }
     internal fun placeReceivedSticker(id: String): Boolean {
         val profile = draft.value?.takeIf { it.id == state.value.profile.id } ?: return false
-        if (profile.paper.stickers.any { it.id == id }) return true
-        if (id !in stickerCatalog || !PaperCapacity.fits(profile.paper.copy(
-                stickers = profile.paper.stickers + Sticker(id, .5f, .5f)))) return false
-        toggleSticker(id)
+        if (id !in stickerCatalog) return false
+        val paper = profile.paper
+        val slot = paper.stickers.size + paper.photos.size
+        val sticker = Sticker(id, .26f + (slot % 4) * .16f, .27f + ((slot / 4) % 5) * .13f)
+        val updated = paper.copy(stickers = paper.stickers + sticker)
+        if (!PaperCapacity.fits(updated)) return false
+        applyProfileEdit(profile.copy(paper = updated))
         return true
     }
 

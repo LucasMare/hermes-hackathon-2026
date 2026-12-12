@@ -219,6 +219,21 @@ class SmokeTest {
         ui.runOnUiThread { ui.activity.setContent { com.cliperoo.app.ui.CliperooApp(host) } }
         click("Continue to My Paper")
         screenshot("degraded-paper")
+        fun waitForCard(expected: String? = null): com.cliperoo.app.core.ClipInvitation {
+            val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            var card: com.cliperoo.app.core.ClipInvitation? = null
+            try {
+                ui.waitUntil(9000) {
+                    looper.idleFor(java.time.Duration.ofMillis(110))
+                    ui.waitForIdle()
+                    card = com.cliperoo.app.nfc.ClipHostService.foregroundInvite
+                    card != null && (expected == null || card?.code == expected)
+                }
+            } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                error("Automatic card slot did not activate. " + com.cliperoo.app.nfc.ProximityDiagnostics.report(app))
+            }
+            return checkNotNull(card)
+        }
         radio.setEnabled(false)
         click("Clip-it")
         ui.onNodeWithText("Host invitation").assertDoesNotExist()
@@ -226,8 +241,10 @@ class SmokeTest {
         ui.waitUntil(3500) { ui.onAllNodesWithText("Try again").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Bring your phones together.").assertExists()
         radio.setEnabled(true)
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         click("Try again")
-        ui.waitUntil(9000) { com.cliperoo.app.nfc.ClipHostService.foregroundInvite != null }
+        waitForCard()
         check(!radio.isInReaderMode)
         click("Cancel")
         ui.waitUntil(5000) { host.session.state.value.code == null }
@@ -235,14 +252,13 @@ class SmokeTest {
         check(com.cliperoo.app.nfc.ClipHostService.foregroundInvite == null)
         click("Archive")
         click("Let’s CLIP together")
-        ui.waitUntil(9000) { com.cliperoo.app.nfc.ClipHostService.foregroundInvite != null }
-        val token = checkNotNull(com.cliperoo.app.nfc.ClipHostService.foregroundInvite)
+        val token = waitForCard()
         check(token.code == host.session.state.value.code)
         check(!radio.isInReaderMode)
         ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
         check(com.cliperoo.app.nfc.ClipHostService.foregroundInvite == null && !radio.isInReaderMode)
         ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-        ui.waitUntil(9000) { com.cliperoo.app.nfc.ClipHostService.foregroundInvite?.code == token.code }
+        waitForCard(token.code)
         screenshot("nfc-invitation")
         val service = org.robolectric.Robolectric.buildService(com.cliperoo.app.nfc.ClipHostService::class.java).create()
         val command = com.cliperoo.app.nfc.ClipApdu.select
@@ -276,8 +292,16 @@ class SmokeTest {
         click("Close Paper")
         check(host.session.state.value.preview == frozenPair)
         click("Confirm exchange")
+        ui.waitUntil(5000) { host.session.state.value.preview?.ownConfirmed == true }
+        val confirmedPair = host.session.state.value.preview
+        click("Expand friend’s Paper")
+        ui.runOnUiThread {
+            @Suppress("DEPRECATION")
+            org.robolectric.shadows.ShadowDialog.getLatestDialog().onBackPressed()
+        }
+        ui.onNodeWithText("Close Paper").assertDoesNotExist()
+        check(host.session.state.value.preview == confirmedPair)
         kotlinx.coroutines.runBlocking {
-            ui.waitUntil(5000) { host.session.state.value.preview?.ownConfirmed == true }
             guest.confirm(guest.preview(code))
         }
         ui.waitUntil(5000) { ui.onAllNodesWithText("Filed with Iris").fetchSemanticsNodes().isNotEmpty() }

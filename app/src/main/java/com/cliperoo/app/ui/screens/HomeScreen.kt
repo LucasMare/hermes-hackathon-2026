@@ -215,7 +215,7 @@ internal fun HomeScreen(
                 if (result) {
                     val placements = checkNotNull(controller.paperDraft.value).paper
                     selected = if (photo != null) photoPlacementKey(placements.photos.lastIndex)
-                        else stickerPlacementKey(placements.stickers.indexOfFirst { it.id == symbol })
+                        else stickerPlacementKey(placements.stickers.lastIndex)
                     editorDialog = null
                     expanded = false
                 } else placementError = true

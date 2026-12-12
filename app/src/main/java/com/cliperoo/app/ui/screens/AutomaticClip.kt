@@ -38,8 +38,8 @@ internal fun AutomaticClip(controller: AppController, allowed: Boolean, close: (
     var nfcHost by remember { mutableStateOf<ClipInvitation?>(null) }
     var nfcRead by remember { mutableStateOf(false) }
     var pendingToken by remember(retry) { mutableStateOf<String?>(null) }
-    val nfc = remember(context) { NfcAdapter.getDefaultAdapter(context) }
-    val hce = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION) }
+    val nfc = remember(context) { NfcAdapter.getDefaultAdapter(context.applicationContext) }
+    val hce = remember(context) { context.applicationContext.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION) }
     val permissions = remember { (blePermissions(true).asList() + blePermissions(false)).distinct().toTypedArray() }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         running = true
@@ -59,17 +59,19 @@ internal fun AutomaticClip(controller: AppController, allowed: Boolean, close: (
         val random = Random(id)
         var nextNfcSlot = start
         var reading = random.nextBoolean()
-        var settledHost = true
         var reversed = false
         var selected: Long? = null
         var transport: BleInvitation? = null
         var hostBeacon: NearbyBeacon? = null
         var clientDeadline: Long? = null
-        var failed = false
+        var failure: BleFailure? = null
+        val clientRetry = BleRecoveryBudget()
+        val hostRetry = BleRecoveryBudget()
         var hostStartedAt: Long? = null
         var hostReady = false
         var hostFailed = false
         var attemptedCreate = false
+        var creationFinished = false
         var attemptedJoin = false
         fun stopLink() {
             transport?.close()
@@ -80,6 +82,7 @@ internal fun AutomaticClip(controller: AppController, allowed: Boolean, close: (
         }
         try {
             radio.start()
+            ProximityDiagnostics.record("Nearby session started | NFC=${nfc?.isEnabled == true} HCE=$hce")
             while (true) {
                 val now = SystemClock.elapsedRealtime()
                 val status = session.state.value
@@ -113,46 +116,52 @@ internal fun AutomaticClip(controller: AppController, allowed: Boolean, close: (
                 picker = if (choosing) peers.map { it.beacon } else emptyList()
                 if (!collecting && !choosing && selected == null) selected = target?.id
                 val partner = peers.firstOrNull { it.beacon.id == selected }
-                if (partner == null && selected != null && clientDeadline == null && hostBeacon == null) {
+                if (partner == null && selected != null && selection == null && clientDeadline == null && hostBeacon == null) {
                     selected = null
                     selection = null
                 }
                 val local = NearbyBeacon(id, selected ?: 0, canHost, reversed = reversed && canHost, canEmulateNfc = nfcOn && hce)
                 val electedHost = partner?.let { localHosts(local, it.beacon) } ?: true
                 val invite = status.preview?.invitation
-                val stayHost = !collecting && !choosing && canHost && electedHost
+                val stayHost = !collecting && !choosing && canHost && electedHost && clientDeadline == null
                 val connect = !choosing && !collecting && partner?.beacon?.ready == true && !electedHost
                 stage = when {
                     attemptedJoin || clientDeadline != null -> "Connecting…"
                     choosing || partner != null || peer != null -> "Clipper found"
                     else -> "Looking for a Clipper…"
                 }
-                if (failed || clientDeadline?.let { now >= it } == true) {
+                val wentPastDeadline = clientDeadline?.let { now >= it } == true ||
+                    (!hostReady && hostStartedAt?.let { now - it >= CLIENT_TIMEOUT_MS } == true)
+                if (failure != null || wentPastDeadline) {
                     val failedAsClient = clientDeadline != null
+                    val retryable = failure?.retryable ?: true
                     stopLink()
-                    failed = false
-                    if (failedAsClient && canHost && !reversed && partner != null) {
-                        reversed = true
-                        ProximityDiagnostics.record("Nearby trying complementary BLE role")
-                    } else if (failedAsClient) {
-                        hint = "Bring the phones together again or try again."
-                        break
-                    } else hostFailed = true
-                    delay(300)
-                    continue
-                }
-                if (!hostReady && hostStartedAt?.let { now - it >= CLIENT_TIMEOUT_MS } == true) {
-                    failed = true
+                    failure = null
+                    if (failedAsClient) {
+                        radio.start()
+                        when {
+                            retryable && canHost && !reversed && selected != null -> {
+                                reversed = true
+                                ProximityDiagnostics.record("Nearby trying complementary BLE role")
+                            }
+                            clientRetry.mayRetry(retryable) -> ProximityDiagnostics.record("Nearby retrying selected link")
+                            else -> {
+                                hint = "Bring the phones together again or try again."
+                                break
+                            }
+                        }
+                    } else if (!hostRetry.mayRetry(retryable)) hostFailed = true
+                    delay(700)
                     continue
                 }
                 if (pendingToken != null && !status.loading) {
                     val token = checkNotNull(pendingToken)
                     pendingToken = null
+                    if (token == status.code) continue
                     stopLink()
                     radio.close()
                     nfcRead = false
                     nfcHost = null
-                    if (token == status.code) continue
                     if (status.code != null) session.cancel(notify = false, onlyOpen = true)
                     if (session.state.value.code == null) {
                         attemptedJoin = true
@@ -172,14 +181,16 @@ internal fun AutomaticClip(controller: AppController, allowed: Boolean, close: (
                     hostReady = false
                     hostBeacon = desiredHost
                     hostStartedAt = now
-                    transport = BleInvitation(context, {}, { failed = true }).also { link ->
+                    transport = BleInvitation(context, {}, { failure = it }).also { link ->
                         link.host(invite, desiredHost) { hostReady = true }
                     }
                 }
-                if (connect && clientDeadline == null && !attemptedJoin && partner != null) {
+                if (connect && clientDeadline == null) {
+                    selection = partner.beacon.id
                     stopLink()
+                    radio.stopScan()
                     clientDeadline = now + CLIENT_TIMEOUT_MS
-                    transport = BleInvitation(context, {}, { failed = true }).also { link ->
+                    transport = BleInvitation(context, {}, { failure = it }).also { link ->
                         link.join(partner.device) { if (pendingToken == null) pendingToken = it }
                     }
                 }
@@ -191,7 +202,7 @@ internal fun AutomaticClip(controller: AppController, allowed: Boolean, close: (
                     nextNfcSlot = now + random.nextLong(1_750, 3_100)
                 }
                 val nfcEmulate = nfcOn && hce && (partner?.let { localEmulatesNfc(local, it.beacon) } ?: !reading)
-                val nfcEligible = nfcOn && !collecting && !choosing
+                val nfcEligible = nfcOn && !collecting && !choosing && clientDeadline == null
                 // Follow an active BLE direction when both paths are available for this pair.
                 val nfcCompatible = partner == null || nfcEmulate == electedHost || !canHost && !partner.beacon.canHost
                 nfcRead = nfcEligible && nfcCompatible && !nfcEmulate
@@ -199,9 +210,13 @@ internal fun AutomaticClip(controller: AppController, allowed: Boolean, close: (
                 val needsInvite = stayHost || (nfcEligible && nfcCompatible && nfcEmulate)
                 if (needsInvite && status.code == null && !status.loading && !attemptedCreate) {
                     attemptedCreate = true
-                    launch { withContext(NonCancellable) { session.create(ClipStickerOffer()) } }
+                    launch {
+                        ProximityDiagnostics.record("Nearby creating standby invitation")
+                        withContext(NonCancellable) { session.create(ClipStickerOffer()) }
+                        creationFinished = true
+                    }
                 }
-                if (attemptedCreate && status.error != null && status.code == null) break
+                if (creationFinished && status.error != null && status.code == null) break
                 if (!bluetoothOn && !nfcOn || !radio.canScan && !canHost && !nfcOn) break
                 delay(240)
             }

@@ -201,7 +201,7 @@ internal class BleInvitation(
         val settings = AdvertiseSettings.Builder().setConnectable(true)
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build()
         if (beacon == null) advertiser.startAdvertising(settings, payload, callback)
-        else advertiser.startAdvertising(settings, payload, nearbyScanResponse(beacon), callback)
+        else advertiser.startAdvertising(settings, nearbyAdvertisement(beacon), payload, callback)
     }
 
     fun join(target: BluetoothDevice? = null, deliver: (String) -> Unit) {

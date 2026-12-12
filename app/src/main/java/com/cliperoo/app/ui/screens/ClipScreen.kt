@@ -27,8 +27,8 @@ import kotlinx.coroutines.launch
 fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppController,
                onOpenArchive: () -> Unit,
                onClose: () -> Unit,
-               active: Boolean = true,
-               modifier: Modifier = Modifier) {
+               modifier: Modifier = Modifier,
+               active: Boolean = true) {
     val scope = rememberCoroutineScope()
     val paperOnly = ClipStickerOffer()
     LaunchedEffect(socialStatus.preview?.other != null, socialStatus.completed, socialStatus.syncing) {

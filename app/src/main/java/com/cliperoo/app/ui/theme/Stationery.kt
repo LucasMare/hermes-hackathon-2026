@@ -31,26 +31,26 @@ internal fun Modifier.stationeryPanel(): Modifier {
 internal fun Modifier.woodDesk(visibility: Float = .87f): Modifier {
     val material = materialTexture(R.drawable.texture_wood)
     return drawWithCache {
-    val gradient = Brush.verticalGradient(listOf(Color(0xFFC3915B), Color(0xFF94663F), Color(0xFF5C3A26)))
-    val grain = List(25) { index ->
-        val y = size.height * (index + 1) / 26
-        val bend = (index % 5 - 2) * size.height * .006f
-        Path().apply {
-            moveTo(0f, y)
-            cubicTo(size.width * .32f, y + bend, size.width * .66f, y - bend, size.width, y + bend)
+        val gradient = Brush.verticalGradient(listOf(Color(0xFFC3915B), Color(0xFF94663F), Color(0xFF5C3A26)))
+        val grain = List(25) { index ->
+            val y = size.height * (index + 1) / 26
+            val bend = (index % 5 - 2) * size.height * .006f
+            Path().apply {
+                moveTo(0f, y)
+                cubicTo(size.width * .32f, y + bend, size.width * .66f, y - bend, size.width, y + bend)
+            }
+        }
+        onDrawBehind {
+            drawRect(gradient)
+            if (material != null) {
+                drawTexture(material, visibility)
+                drawRect(Brush.verticalGradient(listOf(Color(0x26713215), Color(0x6450311C))))
+            } else grain.forEachIndexed { index, line ->
+                drawPath(line, if (index % 2 == 0) Color.White.copy(alpha = .035f) else DeskInk.copy(alpha = .075f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
+            }
+            drawRect(Brush.radialGradient(listOf(Color.Transparent, DeskInk.copy(alpha = .15f)),
+                Offset(size.width * .45f, size.height * .35f), size.maxDimension * .68f))
         }
     }
-    onDrawBehind {
-        drawRect(gradient)
-        if (material != null) {
-            drawTexture(material, visibility)
-            drawRect(Brush.verticalGradient(listOf(Color(0x26713215), Color(0x6450311C))))
-        } else grain.forEachIndexed { index, line ->
-            drawPath(line, if (index % 2 == 0) Color.White.copy(alpha = .035f) else DeskInk.copy(alpha = .075f),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
-        }
-        drawRect(Brush.radialGradient(listOf(Color.Transparent, DeskInk.copy(alpha = .15f)),
-            Offset(size.width * .45f, size.height * .35f), size.maxDimension * .68f))
-    }
-}
 }
