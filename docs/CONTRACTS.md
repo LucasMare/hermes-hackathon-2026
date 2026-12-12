@@ -11,7 +11,7 @@ Read `core/Models.kt` and `core/Contracts.kt` before coding. Coordinate changes 
 | Sticker.x/y | normalized position, 0..1, rendered consistently |
 | Sticker.rotation | degrees |
 | Profile.id | local UUID in demo; Firebase UID in live, keep separate |
-| PaperSnapshot | copy of paper + participant name/id/signature, no usage metrics |
+| PaperSnapshot | copy of paper + participant name/id/signature and optional bounded visual finish, no usage metrics |
 | ClipEvent | unique stable ID, timestamp ms, own and other snapshots in viewer-relative order |
 
 `LocalStore` loads/saves local demo state; real data owner may introduce separate store with explicit migration. `WellbeingGateway.read` currently synchronous for simple demo. For Android queries, perform on worker thread or propose suspend contract to lead. `simulate` is DEMO only. `SocialGateway` is suspend and uses explicit create/join/confirm/load; no fake data for live operations. The invite's code is opaque. Both participants confirm the exact frozen snapshot version. A completed event must be derived from both confirmed snapshot payloads, with server-validated participant IDs and expiry. `loadArchive` maps canonical participants to viewer-relative `own` and `other`.
@@ -28,3 +28,8 @@ For shared state changes: propose data shape, reason, affected files, migration,
 - **Wellbeing** — Keep read synchronous. The controller serializes live reads on IO on resume, manual refresh and selection changes. Persist live checkpoints separately and handle missing history and unavailable access. Only selected package IDs are shared across modes. Coordinate PACKAGE_USAGE_STATS and settings UI before enabling. The availability card uses AndroidWellbeingGateway.latestSnapshot to distinguish permission denial from history gaps.
 
 The editor supports eight total placements with up to four optional photo stickers. The photo signature references the first entry in that snapshot’s photos list. See POST_INTEGRATION.md for size and compatibility constraints. The live join writes the authenticated participant UID with arrayUnion before reading the host snapshot. Deploy the client and rules together.
+
+
+## Visual exchange
+
+Create and join freeze the current Paper with its visual finish. A missing finish identifies a legacy snapshot. Keep the optional field in equality checks, server transaction payloads and viewer-relative events. Never infer a historical finish from current account or device state. See [the product verification report](HANDOFF.md).

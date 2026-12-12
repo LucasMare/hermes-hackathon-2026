@@ -1,5 +1,7 @@
 # Release gates
 
+For the three-destination application, use the [current device acceptance checklist](HANDOFF.md#physical-acceptance). The gates below record the earlier integration baseline.
+
 ## Gate A — every merge (required)
 - `./gradlew assembleDebug testDebugUnitTest` succeeds (report exact results).
 - Install APK; app launches without Firebase configuration; no crash navigating Home / Paper / CLIP / Archive / Apps.
