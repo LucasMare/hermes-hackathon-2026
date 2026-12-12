@@ -36,7 +36,7 @@ import java.util.Date
 internal fun FrozenPaper(snapshot: PaperSnapshot, height: Int = 330, historical: Boolean = false) {
     MountedPaper(snapshot.paper, snapshot.name, snapshot.finish ?: PaperFinish.SMOOTH,
         maxHeight = height.dp, showClipper = snapshot.finish != null,
-        legacySeal = snapshot.signature.takeIf { historical && it != NO_LEGACY_SEAL })
+        legacySeal = snapshot.signature.takeIf { historical && it != NO_LEGACY_SEAL }, notebook = true)
 }
 
 @Composable

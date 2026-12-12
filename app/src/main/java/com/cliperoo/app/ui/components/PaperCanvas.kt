@@ -72,7 +72,7 @@ import com.cliperoo.app.ui.theme.stickerLabel
 internal fun MountedPaper(
     paper: Paper, owner: String, finish: PaperFinish, maxHeight: Dp,
     modifier: Modifier = Modifier, showClipper: Boolean = true, available: Boolean = true, legacySeal: String? = null,
-    clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC, onClipperTap: (() -> Unit)? = null,
+    clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC, onClipperTap: (() -> Unit)? = null, notebook: Boolean = false,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val templateWidth = 320.dp
@@ -83,7 +83,7 @@ internal fun MountedPaper(
                 .requiredSize(templateWidth, templateHeight).graphicsLayer { scaleX = scale; scaleY = scale }) {
                 PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal, ownerName = owner, finish = finish,
                     showClipper = showClipper, height = 360.dp,
-                    clipperMaterial = clipperMaterial, onClipperTap = onClipperTap)
+                    clipperMaterial = clipperMaterial, onClipperTap = onClipperTap, notebook = notebook)
             }
         }
     }

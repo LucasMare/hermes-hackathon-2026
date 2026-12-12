@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
 import com.cliperoo.app.data.*
 import com.cliperoo.app.ui.components.*
@@ -86,7 +85,8 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                     enabled && preview.invitation.expiresAt > System.currentTimeMillis(),
                     { scope.launch { controller.session.confirm(preview) } },
                     { scope.launch { controller.session.cancel() } },
-                    { gift -> scope.launch { controller.session.updateOffer(preview, gift) } })
+                    { gift -> scope.launch { controller.session.updateOffer(preview, gift) } },
+                    canInspect = active)
             } else {
                 AutomaticClip(controller, active, onClose)
             }
@@ -102,44 +102,33 @@ private fun SharingNote() {
 
 @Composable
 internal fun PeerConsent(own: PaperSnapshot, peer: PaperSnapshot, ownConfirmed: Boolean, peerConfirmed: Boolean,
-                         enabled: Boolean, confirm: () -> Unit, cancel: () -> Unit, updateOffer: (StickerGift?) -> Unit) {
+                         enabled: Boolean, confirm: () -> Unit, cancel: () -> Unit, updateOffer: (StickerGift?) -> Unit,
+                         canInspect: Boolean = true) {
     var chooseOffer by rememberSaveable { mutableStateOf(false) }
-    var inspectOwn by rememberSaveable { mutableStateOf(false) }
+    var inspection by remember { mutableStateOf<PaperViewRequest?>(null) }
     val reveal = remember(peer.userId) { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(reveal, enter = fadeIn() + slideInVertically { it / 8 }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("My Paper", style = MaterialTheme.typography.titleMedium)
-                FrozenPaper(own, 190)
-                OfferedSticker(own)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(peer.name.ifBlank { "Your friend" }, style = MaterialTheme.typography.titleMedium)
-                FrozenPaper(peer, 190)
-                OfferedSticker(peer)
+            Box(Modifier.weight(1f)) { InspectablePaper(own, "My Paper") { inspection = it } }
+            Box(Modifier.weight(1f)) {
+                InspectablePaper(peer, peer.name.ifBlank { "Your friend" }) { inspection = it }
             }
         }
     }
     if (own.signature == NO_LEGACY_SEAL && (own.paper.stickers.isNotEmpty() || own.paper.photos.isNotEmpty())) {
         TextButton({ chooseOffer = true }, enabled = enabled) { Text(if (own.gift == null) "Offer a sticker" else "Change sticker offer") }
     }
-    if (chooseOffer) StickerOfferPicker(own, { chooseOffer = false }) { gift ->
+    if (canInspect && chooseOffer) StickerOfferPicker(own, { chooseOffer = false }) { gift ->
         chooseOffer = false
         if (enabled && gift != own.gift) updateOffer(gift)
     }
     Text("Confirm to save these frozen Papers in both private Archives.",
         style = MaterialTheme.typography.bodyMedium)
-    TextButton(onClick = { inspectOwn = true }) { Text("Inspect my frozen Paper") }
     if (peerConfirmed) Text("Your friend has confirmed.")
     if (ownConfirmed) Text("Your consent is saved. Waiting for your friend…")
     else Button(onClick = confirm, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Confirm exchange") }
     TextButton(onClick = cancel, enabled = enabled) { Text("Cancel invitation") }
-    if (inspectOwn) Dialog(onDismissRequest = { inspectOwn = false }) {
-        Surface { Column(Modifier.padding(16.dp)) {
-            FrozenPaper(own, 260)
-            TextButton(onClick = { inspectOwn = false }) { Text("Close preview") }
-        } }
-    }
+    if (canInspect) inspection?.let { ExpandedPaperViewer(it) { inspection = null } }
 }
 
 @Composable
