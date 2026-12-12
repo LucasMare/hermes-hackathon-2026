@@ -23,6 +23,7 @@ import {
   Timestamp,
   updateDoc,
   deleteDoc,
+  deleteField,
   where
 } from 'firebase/firestore';
 
@@ -167,7 +168,7 @@ for (const protocol of ['legacy', 'V3.2 gift', 'V3.3 Paper only']) test(
   assert.deepEqual((await getDoc(guestRef)).data().creatorSnapshot, aliceSnap);
   if (modern) {
     await assertFails(updateDoc(doc(aliceDb, `clipInvitations/${code}`), {
-      'creatorSnapshot.gift.index': 1
+      'creatorSnapshot.gift.index': 99
     }));
   }
 
@@ -459,4 +460,62 @@ test('V3.2 rejects invalid designs, gift references and private fields', async (
   await assertFails(write({ ...valid, gift: { kind: 'STICKER', index: 0, image: 'unbounded' } }));
   await assertFails(write({ ...valid, signature: 'moon', gift: { kind: 'STICKER', index: 0 } }));
   await assertSucceeds(write(valid));
+});
+
+
+test('V4 offers can only change on the caller’s frozen Paper and invalidate prior consent', async () => {
+  const code = 'ABCDEFGHJKMNPQ23';
+  const alice = testEnv.authenticatedContext('alice').firestore();
+  const bob = testEnv.authenticatedContext('bob').firestore();
+  const stranger = testEnv.authenticatedContext('stranger').firestore();
+  const ref = db => doc(db, 'clipInvitations', code);
+  const event = db => doc(db, 'clipEvents', code);
+  const aliceSnap = { ...snapshot('alice', 'Alice', 'star'), signature: 'none' };
+  const bobSnap = { ...snapshot('bob', 'Bob', 'moon'), signature: 'none' };
+  const gift = {kind: 'STICKER', index: 0};
+  await assertSucceeds(setDoc(ref(alice), openInviteDoc(code, 'alice', aliceSnap)));
+  await assertFails(updateDoc(ref(alice), {'creatorSnapshot.gift': gift}));
+  await assertSucceeds(updateDoc(ref(bob), {
+    joinerUid: 'bob', joinerSnapshot: bobSnap, participantUids: arrayUnion('bob'), status: 'JOINED'
+  }));
+  await assertSucceeds(updateDoc(ref(alice), {creatorConfirmed: true}));
+  await assertFails(updateDoc(ref(bob), {'joinerSnapshot.gift': gift}));
+  await assertFails(updateDoc(ref(bob), {'creatorSnapshot.gift': gift, creatorConfirmed: false}));
+  await assertFails(updateDoc(ref(stranger), {'joinerSnapshot.gift': gift, creatorConfirmed: false}));
+  await assertFails(updateDoc(ref(bob), {
+    joinerSnapshot: { ...bobSnap, paper: { ...bobSnap.paper, style: 'grid' }, gift }, creatorConfirmed: false
+  }));
+  await assertFails(updateDoc(ref(bob), {
+    'joinerSnapshot.gift': {kind: 'PHOTO', index: 0}, creatorConfirmed: false
+  }));
+  await assertFails(updateDoc(ref(bob), {'joinerSnapshot.gift': gift, creatorConfirmed: false, joinerConfirmed: true}));
+  await assertSucceeds(updateDoc(ref(bob), {
+    'joinerSnapshot.gift': gift, creatorConfirmed: false, joinerConfirmed: false
+  }));
+  assert.equal((await getDoc(ref(alice))).data().creatorConfirmed, false);
+  await assertSucceeds(updateDoc(ref(bob), {
+    'joinerSnapshot.gift': deleteField(), creatorConfirmed: false, joinerConfirmed: false
+  }));
+  assert.equal((await getDoc(ref(alice))).data().joinerSnapshot.gift, undefined);
+  await assertSucceeds(updateDoc(ref(alice), {
+    'creatorSnapshot.gift': gift, creatorConfirmed: false, joinerConfirmed: false
+  }));
+  await assertSucceeds(updateDoc(ref(bob), {joinerConfirmed: true}));
+  async function complete(creatorSnapshot) {
+    return runTransaction(alice, async tx => {
+      await tx.get(ref(alice));
+      tx.update(ref(alice), {creatorConfirmed: true, status: 'COMPLETED', completedAt: serverTimestamp()});
+      tx.set(event(alice), {
+        id: code, invitationId: code, participantUids: ['alice', 'bob'],
+        creatorSnapshot, joinerSnapshot: bobSnap, signatureIds: ['none', 'none'],
+        createdAt: serverTimestamp()
+      });
+    });
+  }
+  await assertFails(complete(aliceSnap));
+  await assertSucceeds(complete({...aliceSnap, gift}));
+  await assertFails(complete({...aliceSnap, gift}));
+  await assertFails(updateDoc(ref(alice), {'creatorSnapshot.gift': deleteField(), creatorConfirmed: false, joinerConfirmed: false}));
+  assert.deepEqual((await getDoc(event(bob))).data().creatorSnapshot.gift, gift);
+  await assertFails(getDoc(event(stranger)));
 });

@@ -27,7 +27,7 @@ import kotlinx.coroutines.*
 
 @Composable
 internal fun StickerStudio(
-    controller: AppController, profileId: String, enabled: Boolean, select: (String) -> Unit
+    controller: AppController, profileId: String, enabled: Boolean, modifier: Modifier = Modifier, select: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -51,7 +51,7 @@ internal fun StickerStudio(
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
         if (uri != null && canEdit) task { source = withContext(Dispatchers.IO) { loadPickedImage(context, uri) } }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         TextButton(
             onClick = {
                 runCatching { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }

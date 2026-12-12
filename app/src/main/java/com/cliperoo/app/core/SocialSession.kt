@@ -272,11 +272,31 @@ class SocialSession internal constructor(
         if (state.value.code == code && !state.value.completed) status.value = status.value.copy(preview = result)
     }
 
+    suspend fun updateOffer(shown: ConsentPreview, gift: StickerGift?) = runAction("Could not change the offer.") {
+        check(shown == state.value.preview && shown.other != null && !state.value.completed)
+        if (shown.own.gift == gift) return@runAction
+        val live = this as ObservableConsentGateway
+        status.value = status.value.copy(syncing = true)
+        try {
+            withContext(Dispatchers.IO) { live.updateOffer(shown, gift) }
+        } catch (error: Exception) {
+            status.value = status.value.copy(syncing = false)
+            throw error
+        }
+        // The server listener supplies the authoritative updated pair and clears syncing.
+    }
+
     suspend fun confirm(shown: ConsentPreview) = runAction("Confirmation failed. Refresh the invitation.") {
         check(shown == status.value.preview && shown.other != null && !shown.ownConfirmed)
         check(shown.invitation.expiresAt > System.currentTimeMillis())
         status.value = status.value.copy(preview = null)
-        withContext(Dispatchers.IO) { confirm(shown) }
+        try {
+            withContext(Dispatchers.IO) { confirm(shown) }
+        } catch (error: Exception) {
+            if (state.value.code == shown.invitation.code && state.value.preview == null)
+                status.value = status.value.copy(preview = shown)
+            throw error
+        }
     }
 
     suspend fun refreshArchive() = runAction("Archive refresh failed.") {

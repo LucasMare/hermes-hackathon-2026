@@ -49,6 +49,8 @@ internal class UnconfiguredSocialBackend(private val reason: String) : SocialBac
         joinerUid: String,
         joinerSnapshot: PaperSnapshot
     ): InvitationRecord = throw SocialException.NotConfigured(reason)
+    override suspend fun updateOffer(code: String, actorUid: String, expectedOwn: PaperSnapshot, gift: StickerGift?):
+        InvitationRecord = throw SocialException.NotConfigured(reason)
     override suspend fun confirmConsent(
         code: String,
         actorUid: String,
@@ -221,6 +223,26 @@ class FirestoreSocialBackend(
             joined.joinerSnapshot != joinerSnapshot || clock() >= joined.expiresAtMillis
         ) throw SocialException.SyncFailed("This invitation cannot be joined.")
         joined
+    }
+
+    override suspend fun updateOffer(code: String, actorUid: String, expectedOwn: PaperSnapshot, gift: StickerGift?):
+        InvitationRecord = runFirebaseCall("Could not update the sticker offer") {
+        val invite = firestore.collection(FirestorePaths.CLIP_INVITATIONS).document(code)
+        firestore.runTransaction { transaction ->
+            val current = parseInvitationRecord(transaction.get(invite))
+            val updated = current.withOffer(actorUid, expectedOwn, gift, clock())
+            if (updated != current) {
+                val field = if (actorUid == current.creatorUid) FirestoreFields.CREATOR_SNAPSHOT
+                    else FirestoreFields.JOINER_SNAPSHOT
+                val value = gift?.let { mapOf("kind" to it.kind.name, "index" to it.index) } ?: FieldValue.delete()
+                transaction.update(invite, mapOf(
+                    "$field.gift" to value,
+                    FirestoreFields.CREATOR_CONFIRMED to false,
+                    FirestoreFields.JOINER_CONFIRMED to false
+                ))
+            }
+            updated
+        }.await()
     }
 
     override suspend fun confirmConsent(

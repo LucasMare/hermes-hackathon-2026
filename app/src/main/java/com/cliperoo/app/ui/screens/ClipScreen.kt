@@ -52,7 +52,7 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                 frozen != null -> PeerConsent(frozen!!, friend, false, false, true, {
                     val approved = frozen ?: return@PeerConsent
                     scope.launch { controller.demoClip(approved, friend); saved = true }
-                }, { frozen = null })
+                }, { frozen = null }, { gift -> frozen = frozen?.copy(gift = gift) })
                 else -> {
                     Text("Local demo with a simulated friend.", style = MaterialTheme.typography.labelLarge)
                     SharingNote()
@@ -97,7 +97,8 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                 PeerConsent(preview.own, preview.other, preview.ownConfirmed, preview.otherConfirmed,
                     enabled && preview.invitation.expiresAt > System.currentTimeMillis(),
                     { scope.launch { controller.session.confirm(preview) } },
-                    { scope.launch { controller.session.cancel() } })
+                    { scope.launch { controller.session.cancel() } },
+                    { gift -> scope.launch { controller.session.updateOffer(preview, gift) } })
             } else {
                 if (preview != null && !socialStatus.syncing) HostInvitation(preview.invitation)
                 else Text("Waiting for the server to verify the invitation…")
@@ -149,14 +150,30 @@ private fun HostInvitation(invite: ClipInvitation) {
 
 @Composable
 internal fun PeerConsent(own: PaperSnapshot, peer: PaperSnapshot, ownConfirmed: Boolean, peerConfirmed: Boolean,
-                         enabled: Boolean, confirm: () -> Unit, cancel: () -> Unit) {
+                         enabled: Boolean, confirm: () -> Unit, cancel: () -> Unit, updateOffer: (StickerGift?) -> Unit) {
+    var chooseOffer by rememberSaveable { mutableStateOf(false) }
     var inspectOwn by rememberSaveable { mutableStateOf(false) }
     val reveal = remember(peer.userId) { MutableTransitionState(false).apply { targetState = true } }
     AnimatedVisibility(reveal, enter = fadeIn() + slideInVertically { it / 8 }) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(peer.name.ifBlank { "Your friend" }, style = MaterialTheme.typography.titleLarge)
-            FrozenPaper(peer)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("My Paper", style = MaterialTheme.typography.titleMedium)
+                FrozenPaper(own, 190)
+                OfferedSticker(own)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(peer.name.ifBlank { "Your friend" }, style = MaterialTheme.typography.titleMedium)
+                FrozenPaper(peer, 190)
+                OfferedSticker(peer)
+            }
         }
+    }
+    if (own.signature == NO_LEGACY_SEAL && (own.paper.stickers.isNotEmpty() || own.paper.photos.isNotEmpty())) {
+        TextButton({ chooseOffer = true }, enabled = enabled) { Text(if (own.gift == null) "Offer a sticker" else "Change sticker offer") }
+    }
+    if (chooseOffer) StickerOfferPicker(own, { chooseOffer = false }) { gift ->
+        chooseOffer = false
+        if (enabled && gift != own.gift) updateOffer(gift)
     }
     Text("Confirm to save these frozen Papers in both private Archives.",
         style = MaterialTheme.typography.bodyMedium)

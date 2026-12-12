@@ -24,6 +24,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.*
+import com.cliperoo.app.data.ReceivedStickers
+import com.cliperoo.app.data.StickerLibrary
+import com.cliperoo.app.data.receivedBy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.cliperoo.app.ui.components.*
 import com.cliperoo.app.ui.theme.*
 
@@ -53,6 +58,7 @@ internal fun HomeScreen(
     var expanded by rememberSaveable(profile.id) { mutableStateOf(false) }
     var selected by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
     var editorDialog by rememberSaveable(profile.id) { mutableStateOf<String?>(null) }
+    var placementError by remember(profile.id) { mutableStateOf(false) }
     var signIn by remember { mutableStateOf(false) }
     fun select(sticker: Sticker?) {
         if (!canEdit) {
@@ -138,7 +144,7 @@ internal fun HomeScreen(
                     HorizontalDivider(color = DeskInk.copy(alpha = .2f))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically) {
-                        StickerStudio(controller, profile.id, canEdit) {
+                        StickerStudio(controller, profile.id, canEdit, Modifier.weight(1f)) {
                             selected = it
                             expanded = false
                         }
@@ -146,9 +152,12 @@ internal fun HomeScreen(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         TextButton({ editorDialog = "color" }, enabled = canEdit) { Text("Custom color") }
-                        TextButton({ editorDialog = "name" }, enabled = canEdit) { Text("Edit name") }
+                        TextButton({ editorDialog = "received"; placementError = false }, enabled = canEdit) { Text("Received stickers") }
                     }
-                    if (selected != null) TextButton(::removeSelected, enabled = canEdit) { Text("Remove selected sticker") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TextButton({ editorDialog = "name" }, enabled = canEdit) { Text("Edit name") }
+                        if (selected != null) TextButton(::removeSelected, enabled = canEdit) { Text("Remove selected sticker") }
+                    }
                     socialStatus.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
@@ -193,6 +202,25 @@ internal fun HomeScreen(
         "color" -> PaperColorDialog(profile.paper, finish, material, { editorDialog = null }) { color ->
             controller.paperColor(color)
             editorDialog = null
+        }
+        "received" -> {
+            val received by produceState<ReceivedStickers?>(null, profile.id, state.archive) {
+                value = withContext(Dispatchers.IO) {
+                    if (live && state.archive.isEmpty()) StickerLibrary(context, profile.id).received()
+                    else state.archive.receivedBy(profile.id)
+                }
+            }
+            ReceivedStickerPicker(received, placementError, { editorDialog = null }) { photo, symbol ->
+                val result = if (photo != null) {
+                    profile.paper.photos.any { it.image.id == photo.id } ||
+                        controller.placePhoto(PhotoSticker(photo, .49f, .43f))
+                } else symbol != null && controller.placeReceivedSticker(symbol)
+                if (result) {
+                    selected = photo?.id ?: symbol
+                    editorDialog = null
+                    expanded = false
+                } else placementError = true
+            }
         }
         "name" -> AlertDialog(
             onDismissRequest = { editorDialog = null },

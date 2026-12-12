@@ -3,6 +3,10 @@ package com.cliperoo.app.data
 import android.content.Context
 import android.graphics.*
 import android.net.Uri
+import com.cliperoo.app.core.ClipEvent
+import com.cliperoo.app.core.collectedPhoto
+import com.cliperoo.app.core.collectedSticker
+import com.cliperoo.app.core.stickerCatalog
 import com.cliperoo.app.core.StickerImage
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -109,16 +113,47 @@ fun compressCut(source: Bitmap, crop: Crop): StickerImage {
     error("Could not compress sticker.")
 }
 
-/** Legacy account-scoped assets. Existing entries are retained after the editor stopped browsing them. */
+/** Account-scoped photo assets and a local cache derived from authorized completed CLIPs. */
 class StickerLibrary(context: Context, uid: String) {
     private val prefs = context.getSharedPreferences("cliperoo_studio", Context.MODE_PRIVATE)
     private val key = "images:$uid"
+    private val receivedPhotos = "received-photos:$uid"
+    private val receivedSymbols = "received-symbols:$uid"
     fun load() = prefs.getStringSet(key, emptySet()).orEmpty().mapNotNull {
         runCatching { StickerImage.restore(it) }.getOrNull()
     }.sortedBy { it.id }
+
+    internal fun received(): ReceivedStickers = ReceivedStickers(
+        prefs.getStringSet(receivedPhotos, emptySet()).orEmpty().mapNotNull {
+            runCatching { StickerImage.restore(it) }.getOrNull()
+        }.sortedBy { it.id },
+        prefs.getStringSet(receivedSymbols, emptySet()).orEmpty().filter { it in stickerCatalog }.sorted()
+    )
+
+    internal fun retainReceived(events: List<ClipEvent>, uid: String) {
+        val grants = events.receivedBy(uid)
+        val photos = grants.photos.map { it.encoded }.toSet()
+        val symbols = grants.symbols.toSet()
+        if (prefs.getStringSet(receivedPhotos, emptySet()) != photos ||
+            prefs.getStringSet(receivedSymbols, emptySet()) != symbols) {
+            prefs.edit().putStringSet(receivedPhotos, photos).putStringSet(receivedSymbols, symbols).apply()
+        }
+    }
 
     fun save(images: List<StickerImage>) {
         require(images.size <= 24)
         check(prefs.edit().putStringSet(key, images.map { it.encoded }.toSet()).commit())
     }
+}
+
+
+internal data class ReceivedStickers(val photos: List<StickerImage> = emptyList(), val symbols: List<String> = emptyList())
+
+internal fun List<ClipEvent>.receivedBy(uid: String): ReceivedStickers {
+    val offers = asSequence().filter { it.own.userId == uid && it.other.userId != uid && it.other.gift != null }
+        .distinctBy { it.id }.map { it.other }.toList()
+    return ReceivedStickers(
+        offers.mapNotNull { it.collectedPhoto() }.distinctBy { it.id }.sortedBy { it.id },
+        offers.mapNotNull { it.collectedSticker() }.filter { it in stickerCatalog }.distinct().sorted()
+    )
 }

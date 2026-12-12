@@ -6,6 +6,8 @@ import com.cliperoo.app.core.LocalStore
 import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.Profile
+import com.cliperoo.app.core.ClipStickerOffer
+import com.cliperoo.app.core.StickerGift
 import com.cliperoo.app.core.Sticker
 import com.cliperoo.app.wellbeing.DemoWellbeing
 import kotlinx.coroutines.flow.first
@@ -23,6 +25,54 @@ class FirebaseSocialGatewayTest {
     private fun gatewayFor(store: InMemoryFirebaseStore): Pair<InMemorySocialBackend, FirebaseSocialGateway> {
         val backend = InMemorySocialBackend(store)
         return backend to FirebaseSocialGateway(backend = backend, clock = store::nowMillis)
+    }
+
+    @Test fun changingOffersClearsConsentAndOnlyFinalOffersGrantAssets() = runTest {
+        val store = InMemoryFirebaseStore()
+        val (_, host) = gatewayFor(store)
+        val (_, guest) = gatewayFor(store)
+        val (_, stranger) = gatewayFor(store)
+        val alice = host.signIn(Profile(name = "Alice", paper = Paper(stickers = listOf(
+            Sticker("star", .25f, .3f), Sticker("cat", .5f, .6f)))))
+        val bob = guest.signIn(Profile(name = "Bob", paper = Paper(stickers = listOf(Sticker("book", .25f, .3f)))))
+        stranger.signIn(Profile(name = "Charlie"))
+        val code = host.createInvitation(alice, offer = ClipStickerOffer()).code
+        guest.joinInvitation(code, bob, offer = ClipStickerOffer())
+        val aliceGift = StickerGift(StickerGift.Kind.STICKER, 1)
+        val bobGift = StickerGift(StickerGift.Kind.STICKER, 0)
+        val originalHost = host.preview(code)
+        try {
+            stranger.updateOffer(originalHost, aliceGift)
+            fail("A stranger cannot edit the offer.")
+        } catch (_: SocialException.IdentityMismatch) {}
+        try {
+            host.updateOffer(originalHost, bobGift.copy(index = 99))
+            fail("An out-of-bounds offer must be rejected.")
+        } catch (_: SocialException.InvalidProfile) {}
+        host.updateOffer(originalHost, aliceGift)
+        val reviewed = guest.preview(code)
+        host.confirm(host.preview(code))
+        guest.updateOffer(reviewed, bobGift)
+        assertFalse(host.preview(code).ownConfirmed)
+        assertFalse(guest.preview(code).ownConfirmed)
+        try {
+            guest.confirm(reviewed)
+            fail("Consent for a stale pair must not carry forward.")
+        } catch (_: SocialException.SnapshotMismatch) {}
+        assertTrue(host.loadArchive(alice).isEmpty())
+        val hostReview = host.preview(code)
+        val guestReview = guest.preview(code)
+        host.confirm(hostReview)
+        guest.confirm(guestReview)
+        guest.confirm(guestReview)
+        assertEquals(1, store.events.size)
+        val aliceArchive = host.loadArchive(alice)
+        val bobArchive = guest.loadArchive(bob)
+        assertEquals(listOf("book"), aliceArchive.receivedBy(alice.id).symbols)
+        assertEquals(listOf("cat"), (bobArchive + bobArchive).receivedBy(bob.id).symbols)
+        assertTrue(aliceArchive.receivedBy(bob.id).symbols.isEmpty())
+        assertEquals(alice.paper, aliceArchive.single().own.paper)
+        assertEquals(bob.paper, bobArchive.single().own.paper)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.cliperoo.app.data
 
 import com.cliperoo.app.core.PaperSnapshot
 import com.cliperoo.app.core.Profile
+import com.cliperoo.app.core.StickerGift
 import kotlinx.coroutines.flow.Flow
 
 data class StoredUserProfile(
@@ -117,6 +118,10 @@ interface SocialBackend {
         joinerSnapshot: PaperSnapshot
     ): InvitationRecord
 
+    suspend fun updateOffer(
+        code: String, actorUid: String, expectedOwn: PaperSnapshot, gift: StickerGift?
+    ): InvitationRecord
+
     suspend fun confirmConsent(
         code: String,
         actorUid: String,
@@ -127,4 +132,28 @@ interface SocialBackend {
     suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord
     suspend fun queryArchiveEvents(uid: String): List<ClipEventRecord>
     suspend fun deleteAccountData(uid: String)
+}
+
+
+/** Resolve the same edit in Firestore transactions and the in-memory backend. */
+internal fun InvitationRecord.withOffer(
+    actorUid: String, expectedOwn: PaperSnapshot, gift: StickerGift?, now: Long
+): InvitationRecord {
+    if (actorUid !in participantUids) throw SocialException.PermissionDenied("Not a participant.")
+    if (status != InvitationStatus.JOINED) throw SocialException.SyncFailed("This invitation cannot change its offer.")
+    if (now >= expiresAtMillis) throw SocialException.InvitationExpired("Invitation expired.")
+    val creator = creatorUid == actorUid
+    val current = if (creator) creatorSnapshot else checkNotNull(joinerSnapshot)
+    if (current.normalizedForComparison() != expectedOwn.normalizedForComparison())
+        throw SocialException.SnapshotMismatch("Your offer changed. Review it and try again.")
+    if (current.gift == gift) return this
+    if (current.signature != com.cliperoo.app.core.NO_LEGACY_SEAL || gift?.belongsTo(current.paper) == false)
+        throw SocialException.InvalidProfile("Choose one sticker from your previewed Paper.")
+    val updated = current.copy(gift = gift)
+    return copy(
+        creatorSnapshot = if (creator) updated else creatorSnapshot,
+        joinerSnapshot = if (creator) joinerSnapshot else updated,
+        creatorConfirmed = false,
+        joinerConfirmed = false
+    )
 }

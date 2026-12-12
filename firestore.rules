@@ -152,6 +152,26 @@ service cloud.firestore {
         && isValidSnapshot(request.resource.data.joinerSnapshot, request.auth.uid);
     }
 
+    function changesOwnGift(field) {
+      let before = resource.data[field];
+      let after = request.resource.data[field];
+      return before.signature == 'none'
+        && after.diff(before).affectedKeys().hasOnly(['gift'])
+        && after.diff(before).affectedKeys().hasAny(['gift'])
+        && (!('gift' in after) || validGift(after.gift, before.paper))
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([field, 'creatorConfirmed', 'joinerConfirmed']);
+    }
+
+    function isValidInviteOfferChange() {
+      return resource.data.status == 'JOINED'
+        && isNotExpired(resource.data)
+        && request.resource.data.creatorConfirmed == false
+        && request.resource.data.joinerConfirmed == false
+        && ((request.auth.uid == resource.data.creatorUid && changesOwnGift('creatorSnapshot'))
+          || (request.auth.uid == resource.data.joinerUid && changesOwnGift('joinerSnapshot')));
+    }
+
     function isValidInviteConfirmFirst() {
       return resource.data.status == 'JOINED'
         && isNotExpired(resource.data)
@@ -247,7 +267,7 @@ service cloud.firestore {
         request.resource.data.status == 'CANCELLED' ? isValidInviteCancel() :
         resource.data.status == 'OPEN' ? isValidInviteJoin() :
         request.resource.data.status == 'COMPLETED' ? isValidInviteConfirmComplete(invitationId) :
-        isValidInviteConfirmFirst()
+        (isValidInviteConfirmFirst() || isValidInviteOfferChange())
       );
       allow delete: if isSignedIn()
         && request.auth.uid == resource.data.creatorUid

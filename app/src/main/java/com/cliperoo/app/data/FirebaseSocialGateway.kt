@@ -1,6 +1,7 @@
 package com.cliperoo.app.data
 
 import com.cliperoo.app.core.ClipStickerOffer
+import com.cliperoo.app.core.StickerGift
 import com.cliperoo.app.core.exchangeSnapshot
 import com.cliperoo.app.core.PaperFinish
 import android.content.Context
@@ -25,6 +26,7 @@ import java.security.SecureRandom
  */
 interface ObservableConsentGateway : ConsentGateway {
     fun observeInvitation(code: String): Flow<InvitationState?>
+    suspend fun updateOffer(preview: ConsentPreview, gift: StickerGift?): InvitationState
     suspend fun cancelInvitation(code: String, profile: Profile): InvitationState
 }
 
@@ -32,7 +34,8 @@ class FirebaseSocialGateway(
     private val backend: SocialBackend,
     private val random: SecureRandom = SecureRandom(),
     private val inviteTtlSeconds: Int = SocialConstants.INVITE_TTL_SECONDS,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val receivedCache: ((String, List<ClipEvent>) -> Unit)? = null
 ) : ObservableConsentGateway {
 
     init {
@@ -166,7 +169,10 @@ class FirebaseSocialGateway(
     override suspend fun loadArchive(profile: Profile): List<ClipEvent> {
         val uid = requireAuthenticatedUid(profile)
         val events = backend.queryArchiveEvents(uid)
-        return events.mapNotNull { record -> toViewerRelativeEvent(record, uid) }
+        return events.mapNotNull { record -> toViewerRelativeEvent(record, uid) }.also {
+            if (backend.currentUid() != uid) throw SocialException.IdentityMismatch("Session changed while loading the Archive.")
+            receivedCache?.invoke(uid, it)
+        }
     }
 
     override suspend fun simulateClip(profile: Profile): ClipEvent {
@@ -185,6 +191,13 @@ class FirebaseSocialGateway(
         return backend.getInvitation(normalizedCode)?.toInvitationState()
     }
 
+    override suspend fun updateOffer(preview: ConsentPreview, gift: StickerGift?): InvitationState {
+        val uid = requireSignedInUid()
+        if (preview.own.userId != uid) throw SocialException.IdentityMismatch("Invalid offer identity.")
+        return backend.updateOffer(ClipQrCodec.parseCode(preview.invitation.code), uid, preview.own, gift)
+            .toInvitationState()
+    }
+
     override suspend fun cancelInvitation(code: String, profile: Profile): InvitationState {
         val uid = requireAuthenticatedUid(profile)
         val normalizedCode = ClipQrCodec.parseCode(code)
@@ -194,6 +207,7 @@ class FirebaseSocialGateway(
     suspend fun deleteAccount(profile: Profile) {
         val uid = requireAuthenticatedUid(profile)
         backend.deleteAccountData(uid)
+        receivedCache?.invoke(uid, emptyList())
     }
 
     fun qrPayloadFor(invitation: ClipInvitation): String = ClipQrCodec.encodePayload(invitation)
@@ -272,7 +286,11 @@ class FirebaseSocialGateway(
     }
 
     companion object {
-        fun create(context: Context): FirebaseSocialGateway =
-            FirebaseSocialGateway(FirebaseClientProvider.createBackend(context))
+        fun create(context: Context): FirebaseSocialGateway {
+            val app = context.applicationContext
+            return FirebaseSocialGateway(FirebaseClientProvider.createBackend(app), receivedCache = { uid, events ->
+                StickerLibrary(app, uid).retainReceived(events, uid)
+            })
+        }
     }
 }

@@ -87,6 +87,14 @@ class AppController(
         val next=if(p.stickers.any { it.id==id }) p.stickers.filterNot { it.id==id } else p.stickers+Sticker(id, .12f+(n%3)*.32f, .22f+(n/3)*.24f, if(n%2==0) -8f else 8f)
         applyProfileEdit(profile.copy(paper = p.copy(stickers = next)))
     }
+    internal fun placeReceivedSticker(id: String): Boolean {
+        val profile = draft.value?.takeIf { it.id == state.value.profile.id } ?: return false
+        if (profile.paper.stickers.any { it.id == id }) return true
+        if (id !in stickerCatalog || profile.paper.full) return false
+        toggleSticker(id)
+        return true
+    }
+
     fun movePaperSticker(id: String, x: Float, y: Float, rotation: Float? = null, scale: Float? = null) {
         val profile = draft.value?.takeIf { it.id == state.value.profile.id } ?: return
         val paper = profile.paper

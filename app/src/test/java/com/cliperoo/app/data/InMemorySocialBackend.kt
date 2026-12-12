@@ -2,6 +2,7 @@ package com.cliperoo.app.data
 
 import com.cliperoo.app.core.PaperSnapshot
 import com.cliperoo.app.core.Profile
+import com.cliperoo.app.core.StickerGift
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -159,6 +160,15 @@ class InMemorySocialBackend(
                 updated
             }
         }
+    }
+
+    override suspend fun updateOffer(
+        code: String, actorUid: String, expectedOwn: PaperSnapshot, gift: StickerGift?
+    ): InvitationRecord {
+        store.requireOnline()
+        if (signedInUid != actorUid) throw SocialException.PermissionDenied("Actor UID mismatch.")
+        val current = store.invitations[code] ?: throw SocialException.InvitationNotFound("Invitation not found.")
+        return current.withOffer(actorUid, expectedOwn, gift, store.nowMillis).also(store::publishInvitation)
     }
 
     override suspend fun confirmConsent(
