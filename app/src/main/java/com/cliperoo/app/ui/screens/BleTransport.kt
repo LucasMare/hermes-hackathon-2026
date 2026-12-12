@@ -50,12 +50,33 @@ internal fun BleTransport(host: ClipInvitation? = null, available: Boolean = tru
         val resumed = CoroutineScope(scope.coroutineContext + attempt)
         var transport: BleInvitation? = null
         var receiver: BroadcastReceiver? = null
+        var timeoutJob: Job? = null
+        var terminal = false
+        fun finishWithError(message: String) {
+            if (terminal) return
+            terminal = true
+            timeoutJob?.cancel()
+            timeoutJob = null
+            fail(message)
+            transport?.close()
+        }
         if (active && available) {
-            transport = BleInvitation(context, { message -> resumed.launch { feedback = message } },
-                { message -> resumed.launch { fail(message) } })
+            transport = BleInvitation(
+                context,
+                notice = { message ->
+                    resumed.launch {
+                        if (!terminal && active) feedback = message
+                    }
+                },
+                failed = { message ->
+                    resumed.launch {
+                        finishWithError(message)
+                    }
+                },
+            )
             val adapterReceiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    if (!context.isBleRadioOn()) fail("Bluetooth turned off. Turn it back on and retry.")
+                    if (!context.isBleRadioOn()) finishWithError("Bluetooth turned off. Turn it back on and retry.")
                 }
             }
             runCatching {
@@ -63,22 +84,30 @@ internal fun BleTransport(host: ClipInvitation? = null, available: Boolean = tru
                     ContextCompat.RECEIVER_EXPORTED)
                 receiver = adapterReceiver
                 if (host == null) {
-                    transport.join { code -> resumed.launch {
-                        if (active) {
-                            active = false
-                            callback(code)
+                    transport.join { code ->
+                        resumed.launch {
+                            if (!terminal && active) {
+                                terminal = true
+                                timeoutJob?.cancel()
+                                timeoutJob = null
+                                active = false
+                                callback(code)
+                            }
                         }
-                    } }
-                    resumed.launch {
+                    }
+                    timeoutJob = resumed.launch {
                         delay(20_000)
-                        fail("Bluetooth timed out during ${ProximityDiagnostics.stage.lowercase()}. Move closer and retry.")
+                        if (!terminal && active) {
+                            finishWithError("Bluetooth timed out during ${ProximityDiagnostics.stage.lowercase()}. Move closer and retry.")
+                        }
                     }
                 } else transport.host(host)
-            }.onFailure { fail(it.message ?: "Bluetooth unavailable"); transport.close() }
+            }.onFailure { finishWithError(it.message ?: "Bluetooth unavailable") }
         }
         onPauseOrDispose {
+            timeoutJob?.cancel()
             attempt.cancel()
-            receiver?.let(context::unregisterReceiver)
+            receiver?.let { runCatching { context.unregisterReceiver(it) } }
             transport?.close()
         }
     }
