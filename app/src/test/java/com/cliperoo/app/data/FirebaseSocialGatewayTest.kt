@@ -75,7 +75,7 @@ class FirebaseSocialGatewayTest {
         assertNotEquals(alice.id, bob.id)
 
         // Alice creates invite + QR payload; before Bob joins, other is null
-        val invite = aliceGateway.createInvitation(alice)
+        val invite = aliceGateway.createInvitation(alice, com.cliperoo.app.core.PaperFinish.RUMPLED)
         val waitingPreview = aliceGateway.preview(invite.code)
         assertNull(waitingPreview.other)
         assertFalse(waitingPreview.ownConfirmed)
@@ -89,6 +89,7 @@ class FirebaseSocialGatewayTest {
         bobGateway.joinInvitation(parsedFromQr, bob)
 
         // Both see exact frozen snapshots via preview() and observeInvitation()
+        assertEquals(com.cliperoo.app.core.PaperFinish.RUMPLED, bobGateway.preview(invite.code).other?.finish)
         val alicePreview = aliceGateway.preview(invite.code)
         val bobPreview = bobGateway.preview(invite.code)
         assertEquals("Bob", alicePreview.other?.name)
@@ -238,7 +239,7 @@ class FirebaseSocialGatewayTest {
         val bob = bobGateway.signIn(Profile(name = "Bob", signature = "cat"))
 
         val invite = aliceGateway.createInvitation(alice)
-        bobGateway.joinInvitation(invite.code, bob)
+        bobGateway.joinInvitation(invite.code, bob, com.cliperoo.app.core.PaperFinish.FOLDED)
         val alicePreview = aliceGateway.preview(invite.code)
 
         try {

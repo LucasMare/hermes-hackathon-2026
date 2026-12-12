@@ -1,442 +1,125 @@
 package com.cliperoo.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.cliperoo.app.core.ClipEvent
-import com.cliperoo.app.core.LocalState
-import com.cliperoo.app.core.Mode
-import com.cliperoo.app.core.SocialStatus
-import com.cliperoo.app.core.WellbeingState
-import com.cliperoo.app.core.stickerCatalog
-import com.cliperoo.app.core.photoSeal
-import com.cliperoo.app.ui.components.PhotoBadge
-import com.cliperoo.app.ui.components.ArchiveInkIcon
-import com.cliperoo.app.ui.components.LiveSignInGateCard
-import com.cliperoo.app.ui.components.PaperSheet
-import com.cliperoo.app.ui.components.SocialErrorBanner
+import com.cliperoo.app.core.*
+import com.cliperoo.app.ui.components.*
 import com.cliperoo.app.ui.theme.CliperooColors
-import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
-import com.cliperoo.app.ui.theme.stickerLabel
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ArchiveScreen(
-    state: LocalState,
-    socialMode: Mode,
-    socialStatus: SocialStatus,
-    onSignIn: () -> Unit,
-    onRefreshArchive: () -> Unit,
-    onOpenClip: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var inspectedEvent by remember { mutableStateOf<ClipEvent?>(null) }
+internal fun FrozenPaper(snapshot: PaperSnapshot, height: Int = 330) {
+    PaperSheet(snapshot.paper, signatureId = snapshot.signature, ownerName = snapshot.name,
+        showClipper = snapshot.finish != null, height = height.dp, finish = snapshot.finish ?: PaperFinish.SMOOTH)
+}
 
-    val receivedSignatures = remember(state.archive) {
-        state.archive.map { it.other }.distinctBy { (it.paper.photoSeal(it.signature)?.id ?: it.signature) to it.name }
+@Composable
+fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatus, onSignIn: () -> Unit,
+                  onRefreshArchive: () -> Unit, onOpenClip: () -> Unit, modifier: Modifier = Modifier) {
+    var folder by rememberSaveable { mutableStateOf<String?>(null) }
+    var inspected by rememberSaveable { mutableStateOf<String?>(null) }
+    var own by rememberSaveable { mutableStateOf(false) }
+    val folders = remember(state.archive) { state.archive.sortedByDescending { it.createdAt }.groupBy { it.other.userId } }
+    val events = folders[folder].orEmpty()
+    BackHandler(folder != null && inspected == null) { folder = null }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Archive", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+            if (folder != null) TextButton(onClick = { folder = null }) { Text("All folders") }
+        }
+        if (socialMode == Mode.LIVE && !socialStatus.signedIn) {
+            Button(onClick = onSignIn, enabled = !socialStatus.loading) { Text("Sign in to load Archive") }
+        }
+        if (socialMode == Mode.LIVE && socialStatus.error != null) {
+            Text(socialStatus.error)
+            TextButton(onClick = onRefreshArchive) { Text("Try sync again") }
+        }
+        AnimatedContent(folder, label = "Open folder") { participant ->
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (participant == null) {
+                    if (folders.isEmpty()) {
+                        Text(if (socialStatus.loading) "Opening Archive…" else "Your first CLIP will start a folder here.")
+                        TextButton(onClick = onOpenClip) { Text("Let’s CLIP together") }
+                    }
+                    folders.forEach { (id, memories) ->
+                        MemoryFolder(memories.first().other, memories.size) { folder = id }
+                    }
+                } else {
+                    val memories = folders[participant].orEmpty()
+                    Text(memories.firstOrNull()?.other?.name.orEmpty().ifBlank { "Friend" }, style = MaterialTheme.typography.titleLarge)
+                    memories.forEach { event ->
+                        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open historical Paper") {
+                            own = false
+                            inspected = event.id
+                        }) {
+                            FrozenPaper(event.other, 220)
+                            Text(date(event), Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
     }
+    events.find { it.id == inspected }?.let { event ->
+        Dialog(onDismissRequest = { inspected = null }) {
+            Surface(color = CliperooColors.DeskBackground) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    Text(date(event), style = MaterialTheme.typography.labelLarge)
+                    val sheet = if (own) event.own else event.other
+                    Text(sheet.name.ifBlank { if (own) "My Paper" else "Friend" }, style = MaterialTheme.typography.titleLarge)
+                    FrozenPaper(sheet, 390)
+                    TextButton(onClick = { own = !own }) { Text(if (own) "View friend’s Paper" else "View my Paper") }
+                    TextButton(onClick = { inspected = null }) { Text("Close Paper") }
+                }
+            }
+        }
+    }
+}
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+private fun date(event: ClipEvent): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(event.createdAt))
+
+@Composable
+private fun MemoryFolder(peer: PaperSnapshot, count: Int, open: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(144.dp).clickable(onClickLabel = "Open folder", onClick = open)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawPath(Path().apply {
+                moveTo(0f, h); lineTo(0f, 0f); lineTo(w * .32f, 0f); lineTo(w * .37f, h * .12f)
+                lineTo(w, h * .12f); lineTo(w, h); close()
+            }, Color(0xFFC7BA9D))
+            drawRect(Color(0xFFEBE5D6), Offset(w*.04f, h*.16f), Size(w*.92f, h*.6f))
+            drawRect(Color(0xFFFFFDF7), Offset(w*.025f, h*.21f), Size(w*.95f, h*.6f))
+            drawPath(Path().apply {
+                moveTo(0f, h*.32f); lineTo(w, h*.27f); lineTo(w, h); lineTo(0f, h); close()
+            }, Color(0xFFDBD0B8))
+        }
+        Row(Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Memory Archive",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = CliperooColors.ForestInk
-                )
-                Text(
-                    text = "Frozen snapshots — never aged or changed by later edits.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CliperooColors.MutedInk
-                )
+                Text(peer.name.ifBlank { "Friend" }, style = MaterialTheme.typography.titleLarge)
+                Text(if (count == 1) "1 memory" else "$count memories", style = MaterialTheme.typography.labelMedium)
             }
-            Surface(
-                shape = CircleShape,
-                color = CliperooColors.SageSoft,
-                border = BorderStroke(1.dp, CliperooColors.SagePrimary.copy(alpha = 0.3f))
-            ) {
-                Text(
-                    text = "${state.archive.size} saved",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CliperooColors.SageDeep,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-            }
-        }
-
-        if (socialMode == Mode.LIVE) {
-            if (!socialStatus.signedIn) {
-                LiveSignInGateCard(
-                    status = socialStatus,
-                    actionLabel = "Sign in to load Archive",
-                    description = "Sign in with your live account to fetch your preserved CLIP snapshots.",
-                    onSignIn = onSignIn
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (socialStatus.error != null) {
-                        SocialErrorBanner(error = socialStatus.error)
-                    }
-                    OutlinedButton(
-                        onClick = onRefreshArchive,
-                        enabled = !socialStatus.loading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                    ) {
-                        if (socialStatus.loading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = CliperooColors.SagePrimary
-                            )
-                        } else {
-                            Text("Refresh cloud Archive", color = CliperooColors.ForestInk)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Distinction between own seal and collected friend signatures
-        if (receivedSignatures.isNotEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = CliperooColors.DeskSurfaceElevated,
-                border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Exchanged signature seals",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CliperooColors.ForestInk
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = CliperooColors.SageSoft,
-                            border = BorderStroke(1.dp, CliperooColors.SagePrimary.copy(alpha = 0.35f))
-                        ) {
-                            Text(
-                                text = "Yours: ${(stickerCatalog[state.profile.signature] ?: "Photo")}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = CliperooColors.SageDeep,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
-                        receivedSignatures.forEach { other ->
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = CliperooColors.TerracottaWash,
-                                border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.35f))
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    other.paper.photoSeal(other.signature)?.let { PhotoBadge(it, Modifier.size(32.dp)) }
-                                    Text(
-                                        text = "${other.name.ifBlank { "Friend" }}: ${(stickerCatalog[other.signature] ?: "Photo")}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = CliperooColors.Terracotta,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (state.archive.isEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = CliperooColors.DeskSurfaceElevated,
-                border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ArchiveInkIcon(tint = CliperooColors.MutedInk, size = 36.dp)
-                    Text(
-                        text = "Your scrapbook is waiting",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = CliperooColors.ForestInk
-                    )
-                    Text(
-                        text = "Your first CLIP will leave both frozen papers and exchanged signature seals right here.",
-                        style = HandwrittenNoteStyle,
-                        color = CliperooColors.MutedInk,
-                        textAlign = TextAlign.Center
-                    )
-                    Button(
-                        onClick = onOpenClip,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text("Start a CLIP")
-                    }
-                }
-            }
-        } else {
-            state.archive.forEach { event ->
-                ArchiveEventCard(
-                    event = event,
-                    onInspect = { inspectedEvent = event }
-                )
-            }
-        }
-    }
-
-    inspectedEvent?.let { event ->
-        ArchiveDetailDialog(
-            event = event,
-            onDismiss = { inspectedEvent = null }
-        )
-    }
-}
-
-@Composable
-private fun ArchiveEventCard(
-    event: ClipEvent,
-    onInspect: () -> Unit
-) {
-    val friendName = event.other.name.ifBlank { "Friend" }
-    val ownName = event.own.name.ifBlank { "You" }
-    val ownSig = (stickerCatalog[event.own.signature] ?: "Photo")
-    val otherSig = (stickerCatalog[event.other.signature] ?: "Photo")
-    val formattedDate = remember(event.createdAt) {
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(event.createdAt))
-    }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onInspect),
-        shape = RoundedCornerShape(20.dp),
-        color = CliperooColors.DeskSurfaceElevated,
-        border = BorderStroke(1.dp, CliperooColors.DeskBorder),
-        shadowElevation = 2.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Clipped with $friendName",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CliperooColors.ForestInk
-                    )
-                    Text(
-                        text = formattedDate,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CliperooColors.MutedInk
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = CliperooColors.TerracottaWash,
-                    border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.3f))
-                ) {
-                    Text(
-                        text = "$ownSig ⇄ $otherSig",
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            // Both frozen snapshots side-by-side (clean WellbeingState() -> no deterioration)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text(
-                        text = "$ownName (then)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CliperooColors.SageDeep
-                    )
-                    PaperSheet(
-                        paper = event.own.paper,
-                        wellbeing = WellbeingState(),
-                        signatureId = event.own.signature,
-                        showClipper = false,
-                        compact = true,
-                        height = 172.dp
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Text(
-                        text = friendName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CliperooColors.Terracotta
-                    )
-                    PaperSheet(
-                        paper = event.other.paper,
-                        wellbeing = WellbeingState(),
-                        signatureId = event.other.signature,
-                        showClipper = false,
-                        compact = true,
-                        height = 172.dp
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Frozen snapshot • ${stickerLabel(event.other.signature)} received",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CliperooColors.SubtleInk
-                )
-                Text(
-                    text = "Tap to inspect",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CliperooColors.SagePrimary
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ArchiveDetailDialog(
-    event: ClipEvent,
-    onDismiss: () -> Unit
-) {
-    val friendName = event.other.name.ifBlank { "Friend" }
-    val ownName = event.own.name.ifBlank { "Your paper" }
-    val formattedDate = remember(event.createdAt) {
-        DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT).format(Date(event.createdAt))
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = CliperooColors.DeskBackground,
-            border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-        ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "With $friendName",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = CliperooColors.ForestInk
-                )
-                Text(
-                    text = formattedDate,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CliperooColors.MutedInk
-                )
-                Text(
-                    text = "$ownName at that moment",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = CliperooColors.SageDeep
-                )
-                PaperSheet(
-                    paper = event.own.paper,
-                    wellbeing = WellbeingState(),
-                    signatureId = event.own.signature,
-                    ownerName = event.own.name.ifBlank { null },
-                    showClipper = false,
-                    height = 220.dp
-                )
-                Text(
-                    text = "$friendName's paper at that moment",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = CliperooColors.Terracotta
-                )
-                PaperSheet(
-                    paper = event.other.paper,
-                    wellbeing = WellbeingState(),
-                    signatureId = event.other.signature,
-                    ownerName = friendName,
-                    showClipper = false,
-                    height = 220.dp
-                )
-                OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                ) {
-                    Text("Close keepsake", color = CliperooColors.ForestInk)
-                }
-            }
+            val image = peer.paper.photoSeal(peer.signature)
+            if (image != null) PhotoBadge(image, Modifier.size(36.dp))
+            else Text(stickerCatalog[peer.signature].orEmpty())
         }
     }
 }

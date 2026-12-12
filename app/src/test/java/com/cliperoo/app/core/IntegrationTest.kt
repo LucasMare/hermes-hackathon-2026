@@ -67,8 +67,8 @@ class IntegrationTest {
             user.snapshot(), Profile("peer").snapshot(), false, false)
         val confirmations = mutableListOf<ConsentPreview>()
         override suspend fun signIn(local: Profile) = user
-        override suspend fun createInvitation(profile: Profile) = result.invitation
-        override suspend fun joinInvitation(code: String, profile: Profile) {
+        override suspend fun createInvitation(profile: Profile, finish: PaperFinish?) = result.invitation
+        override suspend fun joinInvitation(code: String, profile: Profile, finish: PaperFinish?) {
             if (code != result.invitation.code) error("Offline")
         }
         override suspend fun preview(code: String) = result

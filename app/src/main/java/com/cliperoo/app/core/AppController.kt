@@ -97,10 +97,10 @@ class AppController(
         }
     }
     fun simulate(delta: Int) { if(wellbeing.mode==Mode.DEMO) { val s=state.value; update(s.copy(wellbeing=wellbeing.simulate(s.wellbeing,delta))) } }
-    suspend fun demoClip() {
+    suspend fun demoClip(frozen: PaperSnapshot = state.value.profile.snapshot(PaperFinish.from(state.value.wellbeing))) {
         if(social.mode!=Mode.DEMO) return
         val event=social.simulateClip(state.value.profile)
         val s=state.value
-        update(s.copy(archive=listOf(event)+s.archive))
+        update(s.copy(archive=listOf(event.copy(own = frozen))+s.archive))
     }
 }

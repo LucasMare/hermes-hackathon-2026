@@ -64,9 +64,10 @@ fun PaperSheet(
     selectedStickerId: String? = null,
     onStickerTap: ((Sticker) -> Unit)? = null,
     height: Dp = 300.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    finish: com.cliperoo.app.core.PaperFinish = com.cliperoo.app.core.PaperFinish.from(wellbeing)
 ) {
-    val targetStrain = if (wellbeing.available) wellbeing.strain.coerceIn(0, 100).toFloat() else 0f
+    val targetStrain = finish.crease * 100f
     val animatedStrain by animateFloatAsState(
         targetValue = targetStrain,
         animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
@@ -268,7 +269,7 @@ fun PaperSheet(
         if (showClipper) {
             Box(Modifier.align(Alignment.TopEnd).padding(end = if (compact) 6.dp else 10.dp)) {
                 ClipperMascot(
-                    mood = wellbeing.mood,
+                    mood = finish.expression,
                     available = wellbeing.available,
                     size = clipperSize,
                     showAura = false

@@ -1,5 +1,6 @@
 package com.cliperoo.app.data
 
+import com.cliperoo.app.core.PaperFinish
 import android.content.Context
 import com.cliperoo.app.core.ClipEvent
 import com.cliperoo.app.core.ClipInvitation
@@ -68,14 +69,14 @@ class FirebaseSocialGateway(
      * Creates a short-lived non-enumerable Let's CLIP invitation with the creator's
      * frozen Paper snapshot.
      */
-    override suspend fun createInvitation(profile: Profile): ClipInvitation {
+    override suspend fun createInvitation(profile: Profile, finish: PaperFinish?): ClipInvitation {
         val uid = requireAuthenticatedUid(profile)
         val validated = profile.toValidatedCloudProfile(uid)
         val code = ClipQrCodec.generateInviteCode(random)
         val record = backend.createInvitation(
             code = code,
             creatorUid = uid,
-            creatorSnapshot = validated.snapshot(),
+            creatorSnapshot = validated.snapshot(finish),
             ttlSeconds = inviteTtlSeconds
         )
         return ClipInvitation(code = record.code, expiresAt = record.expiresAtMillis)
@@ -85,14 +86,14 @@ class FirebaseSocialGateway(
      * Claims an open invitation as the distinct second participant and freezes the joiner's
      * Paper snapshot for mutual consent preview.
      */
-    override suspend fun joinInvitation(code: String, profile: Profile) {
+    override suspend fun joinInvitation(code: String, profile: Profile, finish: PaperFinish?) {
         val uid = requireAuthenticatedUid(profile)
         val normalizedCode = ClipQrCodec.parseCode(code)
         val validated = profile.toValidatedCloudProfile(uid)
         backend.joinInvitation(
             code = normalizedCode,
             joinerUid = uid,
-            joinerSnapshot = validated.snapshot()
+            joinerSnapshot = validated.snapshot(finish)
         )
     }
 

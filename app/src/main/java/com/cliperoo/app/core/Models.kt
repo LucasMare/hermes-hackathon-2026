@@ -23,10 +23,22 @@ data class WellbeingState(val strain: Int = 0, val available: Boolean = true) {
         else -> ClipperMood.EXHAUSTED
     }
 }
-data class PaperSnapshot(val userId: String, val name: String, val signature: String, val paper: Paper)
+/** Stable visual templates. Only the enum name crosses the social boundary. */
+enum class PaperFinish(val crease: Float, val expression: ClipperMood) {
+    SMOOTH(0f, ClipperMood.HAPPY),
+    FOLDED(.35f, ClipperMood.RESTLESS),
+    CREASED(.65f, ClipperMood.FRUSTRATED),
+    RUMPLED(.9f, ClipperMood.EXHAUSTED);
+
+    companion object {
+        fun from(state: WellbeingState) = if (state.available) entries.first { it.expression == state.mood } else SMOOTH
+        fun read(value: String?) = entries.firstOrNull { it.name == value }
+    }
+}
+data class PaperSnapshot(val userId: String, val name: String, val signature: String, val paper: Paper, val finish: PaperFinish? = null)
 data class ClipEvent(val id: String, val createdAt: Long, val own: PaperSnapshot, val other: PaperSnapshot)
 data class LocalState(val profile: Profile = Profile(), val selectedApps: Set<String> = emptySet(), val wellbeing: WellbeingState = WellbeingState(), val archive: List<ClipEvent> = emptyList())
 data class AppOption(val id: String, val name: String)
 val appOptions = listOf(AppOption("com.instagram.android", "Instagram"), AppOption("com.zhiliaoapp.musically", "TikTok"), AppOption("com.facebook.katana", "Facebook"), AppOption("com.google.android.youtube", "YouTube"), AppOption("com.reddit.frontpage", "Reddit"))
 val stickerCatalog = linkedMapOf("moon" to "🌙", "star" to "⭐", "coffee" to "☕", "cat" to "🐈", "music" to "🎵", "flower" to "🌻", "heart" to "💚", "book" to "📚")
-fun Profile.snapshot() = PaperSnapshot(id, name, signature, paper.copy(stickers = paper.stickers.toList(), photos = paper.photos.toList()))
+fun Profile.snapshot(finish: PaperFinish? = null) = PaperSnapshot(id, name, signature, paper.copy(stickers = paper.stickers.toList(), photos = paper.photos.toList()), finish)

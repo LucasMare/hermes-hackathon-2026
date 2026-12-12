@@ -122,7 +122,7 @@ fun ClipScreen(
                     }
                 }
                 Text(
-                    text = "Only your paper design, name, and signature seal (${(stickerCatalog[state.profile.signature] ?: "Photo")}) are shared. Creases, strain, and app habits stay private.",
+                    text = "Joining shares a frozen preview of your Paper, folds, name and seal with your partner. Both of you choose whether to save it. App activity stays on your phone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = CliperooColors.MutedInk
                 )
@@ -739,14 +739,7 @@ private fun LiveActiveInvitationPanel(
                             style = MaterialTheme.typography.labelMedium,
                             color = CliperooColors.ForestInk
                         )
-                        PaperSheet(
-                            paper = preview.own.paper,
-                            wellbeing = WellbeingState(),
-                            signatureId = preview.own.signature,
-                            showClipper = false,
-                            compact = true,
-                            height = 175.dp
-                        )
+                        FrozenPaper(preview.own, 175)
                         Text(
                             text = if (preview.ownConfirmed) "You confirmed" else "Pending your consent",
                             style = MaterialTheme.typography.labelSmall,
@@ -786,14 +779,7 @@ private fun LiveActiveInvitationPanel(
                                 }
                             }
                         } else {
-                            PaperSheet(
-                                paper = otherSnapshot.paper,
-                                wellbeing = WellbeingState(),
-                                signatureId = otherSnapshot.signature,
-                                showClipper = false,
-                                compact = true,
-                                height = 175.dp
-                            )
+                            FrozenPaper(otherSnapshot, 175)
                             Text(
                                 text = if (preview.otherConfirmed) "Friend confirmed" else "Waiting for friend",
                                 style = MaterialTheme.typography.labelSmall,

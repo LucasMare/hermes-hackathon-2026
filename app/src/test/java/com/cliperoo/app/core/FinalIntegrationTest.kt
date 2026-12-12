@@ -21,7 +21,7 @@ class FinalIntegrationTest {
         app.signature("book")
         app.toggleApp("selected.package")
         app.simulate(45)
-        val before = app.state.value.profile.snapshot()
+        val before = app.state.value.profile.snapshot(PaperFinish.FOLDED)
         app.demoClip()
         app.toggleSticker("moon")
         app.signature("cat")
