@@ -94,6 +94,10 @@ internal fun ExpandedPaperViewer(
                 TextButton(onClick = { closing = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text("Close Paper") }
             }
+            if (alternateLabel != null && alternate != null) {
+                TextButton(onClick = alternate, modifier = Modifier.align(Alignment.CenterHorizontally),
+                    colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text(alternateLabel) }
+            }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()
                 .onGloballyPositioned { viewport = it.boundsInWindow() }.transformable(gestures),
                 contentAlignment = Alignment.Center) {
@@ -114,10 +118,6 @@ internal fun ExpandedPaperViewer(
                             translationY = delta.y * away + pan.y * progress.value
                         })
                 }
-            }
-            if (alternateLabel != null && alternate != null) {
-                TextButton(onClick = alternate, modifier = Modifier.align(Alignment.CenterHorizontally),
-                    colors = ButtonDefaults.textButtonColors(contentColor = DeskIvory)) { Text(alternateLabel) }
             }
         }
     }
