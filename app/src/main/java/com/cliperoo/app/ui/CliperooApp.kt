@@ -62,6 +62,7 @@ import com.cliperoo.app.ui.screens.OnboardingScreen
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.CliperooTheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 private enum class CliperooTab(val label: String) {
     HOME("My Paper"),
@@ -146,6 +147,11 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                 if (draft != null) controller.discardPaperEdit()
                 if (target == CliperooTab.CLIP && activeTab != CliperooTab.CLIP) {
                     clipReturn = if (activeTab == CliperooTab.ARCHIVE) CliperooTab.ARCHIVE else CliperooTab.HOME
+                }
+                if (activeTab == CliperooTab.CLIP && target != CliperooTab.CLIP) scope.launch {
+                    val current = controller.session.state.first { !it.loading }
+                    if (current.code != null && !current.completed && current.preview?.other == null)
+                        controller.session.cancel(notify = false, onlyOpen = true)
                 }
                 currentTab = target.name
             }
@@ -281,7 +287,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     state = state,
                                     socialStatus = socialStatus,
                                     controller = controller,
-                                    onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) }
+                                    onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) },
+                                    onClose = { requestTabChange(clipReturn) }
                                 )
                                 CliperooTab.ARCHIVE -> Unit
                                 CliperooTab.DEVELOPER -> DeveloperTools(controller) { requestTabChange(CliperooTab.APPS) }

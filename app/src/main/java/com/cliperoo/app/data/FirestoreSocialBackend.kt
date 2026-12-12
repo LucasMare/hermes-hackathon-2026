@@ -57,7 +57,7 @@ internal class UnconfiguredSocialBackend(private val reason: String) : SocialBac
         expectedOwn: PaperSnapshot,
         expectedOther: PaperSnapshot
     ): InvitationRecord = throw SocialException.NotConfigured(reason)
-    override suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord =
+    override suspend fun cancelInvitation(code: String, actorUid: String, onlyOpen: Boolean): InvitationRecord =
         throw SocialException.NotConfigured(reason)
     override suspend fun queryArchiveEvents(uid: String): List<ClipEventRecord> =
         throw SocialException.NotConfigured(reason)
@@ -363,7 +363,7 @@ class FirestoreSocialBackend(
         }
     }
 
-    override suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord =
+    override suspend fun cancelInvitation(code: String, actorUid: String, onlyOpen: Boolean): InvitationRecord =
         runFirebaseCall("Failed to cancel CLIP invitation") {
             val inviteRef = firestore.collection(FirestorePaths.CLIP_INVITATIONS).document(code)
             firestore.runTransaction<InvitationRecord> { tx ->
@@ -375,6 +375,7 @@ class FirestoreSocialBackend(
                 if (actorUid !in current.participantUids) {
                     throw SocialException.PermissionDenied("You are not a participant in this invitation.")
                 }
+                if (onlyOpen && current.status != InvitationStatus.OPEN) return@runTransaction current
                 when (current.status) {
                     InvitationStatus.COMPLETED ->
                         throw SocialException.InvitationAlreadyCompleted("Completed CLIP invitations cannot be cancelled.")

@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cliperoo.app.core.AppController
 import com.cliperoo.app.nfc.ProximityDiagnostics
 import com.cliperoo.app.nfc.hasBlePermissions
+import com.cliperoo.app.nfc.rememberNfcNotice
 import com.cliperoo.app.ui.screens.BleTransport
 import kotlinx.coroutines.launch
 
@@ -53,14 +54,24 @@ import kotlinx.coroutines.launch
             Text("Cancel server invitation")
         }
     }
+    var nfc by remember(state.code) { mutableStateOf(false) }
+    val host = state.preview?.takeIf { it.other == null }?.invitation
+    val nfcNotice = rememberNfcNotice(host.takeIf { nfc }, nfc && state.code == null) { code ->
+        nfc = false
+        scope.launch { controller.session.join(code, com.cliperoo.app.core.ClipStickerOffer()) }
+    }
+    if (nfc) nfcNotice?.let { Text(it) }
     if (state.signedIn && !state.loading && !state.syncing) {
+        if (state.code == null || host != null) TextButton({ nfc = !nfc }) {
+            Text(if (nfc) "Stop NFC test" else if (host == null) "Join by NFC (test)" else "Host by NFC (test)")
+        }
         val preview = state.preview
         if (state.code == null || (preview != null && preview.other == null)) {
             Text("Bluetooth testing uses the real local radio. Any resulting consent remains in Let’s CLIP.")
-            BleTransport(preview?.invitation, activeChanged = {}) { code ->
+            BleTransport(preview?.invitation, available = !nfc, activeChanged = {}) { code ->
                 scope.launch {
                     ProximityDiagnostics.record("Firebase join requested (Developer Tools)")
-                    controller.session.join(code)
+                    controller.session.join(code, com.cliperoo.app.core.ClipStickerOffer())
                     val result = controller.session.state.value
                     ProximityDiagnostics.firebase("join", result.code != null, result.error)
                 }
@@ -68,7 +79,7 @@ import kotlinx.coroutines.launch
         }
         if (state.code == null) TextButton(onClick = { scope.launch {
             ProximityDiagnostics.record("Firebase create requested (Developer Tools)")
-            controller.session.create()
+            controller.session.create(com.cliperoo.app.core.ClipStickerOffer())
             val result = controller.session.state.value
             ProximityDiagnostics.firebase("create", result.code != null, result.error)
         } }) {

@@ -1,0 +1,159 @@
+package com.cliperoo.app.nfc
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.*
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelUuid
+import android.os.SystemClock
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+
+internal data class NearbyBeacon(
+    val id: Long,
+    val target: Long = 0,
+    val canHost: Boolean,
+    val ready: Boolean = false,
+    val reversed: Boolean = false,
+    val canEmulateNfc: Boolean = false,
+) {
+    val label: String get() = "Clipper " + id.toULong().toString(16).padStart(16, '0').takeLast(6).uppercase()
+
+    fun encode(): ByteArray = ByteBuffer.allocate(20)
+        .put(0x43).put(0x4c).put(1)
+        .put(((if (canHost) 1 else 0) + (if (ready) 2 else 0) + (if (reversed) 4 else 0) + (if (canEmulateNfc) 8 else 0)).toByte())
+        .putLong(id).putLong(target).array()
+
+    companion object {
+        private val random = SecureRandom()
+        fun sessionId(): Long = random.nextLong().let { if (it == 0L) 1L else it }
+
+        fun decode(bytes: ByteArray?): NearbyBeacon? {
+            if (bytes?.size != 20) return null
+            val data = ByteBuffer.wrap(bytes)
+            if (data.get() != 0x43.toByte() || data.get() != 0x4c.toByte() || data.get() != 1.toByte()) return null
+            val flags = data.get().toInt()
+            val id = data.long
+            val target = data.long
+            if (id == 0L || id == target || flags !in 0..15 || flags and 6 != 0 && flags and 1 == 0) return null
+            return NearbyBeacon(id, target, flags and 1 != 0, flags and 2 != 0, flags and 4 != 0, flags and 8 != 0)
+        }
+    }
+}
+
+internal fun NearbyBeacon.availableTo(id: Long) = this.id != id && (target == 0L || target == id)
+
+internal fun localHosts(local: NearbyBeacon, peer: NearbyBeacon): Boolean {
+    if (local.canHost != peer.canHost) return local.canHost
+    if (local.reversed != peer.reversed) return local.reversed
+    return local.id.toULong() < peer.id.toULong()
+}
+
+internal fun localEmulatesNfc(local: NearbyBeacon, peer: NearbyBeacon): Boolean =
+    local.canEmulateNfc && (!peer.canEmulateNfc || localHosts(local, peer))
+
+internal fun nearbySelection(peers: List<NearbyBeacon>, selected: Long?): NearbyBeacon? =
+    if (selected == null) peers.singleOrNull() else peers.firstOrNull { it.id == selected }
+
+private const val DISCOVERY_MARKER = 0xffff
+internal fun nearbyScanResponse(beacon: NearbyBeacon): AdvertiseData = AdvertiseData.Builder()
+    .addManufacturerData(DISCOVERY_MARKER, beacon.encode()).build()
+
+internal data class NearbyPeer(val beacon: NearbyBeacon, val device: BluetoothDevice, val lastSeen: Long)
+
+/** A single scan for the whole rendezvous. The selected device goes to the existing GATT client. */
+@SuppressLint("MissingPermission")
+internal class NearbyDiscovery(context: Context, private val id: Long) : AutoCloseable {
+    private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+    private val scanner = if (context.hasBlePermissions(false)) runCatching { adapter?.bluetoothLeScanner }.getOrNull() else null
+    private val advertiser = if (context.hasBlePermissions(true)) runCatching { adapter?.bluetoothLeAdvertiser }.getOrNull() else null
+    private val handler = Handler(Looper.getMainLooper())
+    private var closed = false
+    private var scanning = false
+    private var advertised: NearbyBeacon? = null
+    private var scout: AdvertiseCallback? = null
+    private var advertiseFailed = false
+    private val seen = linkedMapOf<Long, NearbyPeer>()
+    var scanFailed = false
+        private set
+    val canAdvertise get() = advertiser != null && !advertiseFailed
+    val canScan get() = scanner != null && !scanFailed
+
+    private val scan = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val beacon = NearbyBeacon.decode(result.scanRecord?.getManufacturerSpecificData(DISCOVERY_MARKER)) ?: return
+            handler.post {
+                if (!closed && beacon.id != id && (seen.containsKey(beacon.id) || seen.size < 18)) {
+                    seen[beacon.id] = NearbyPeer(beacon, result.device, SystemClock.elapsedRealtime())
+                }
+            }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            handler.post {
+                if (!closed) {
+                    scanFailed = true
+                    ProximityDiagnostics.record("Nearby scan callback failed status=$errorCode")
+                }
+            }
+        }
+    }
+
+    fun start() {
+        if (scanner == null) return
+        if (!BleInvitation.scanBudget.take(SystemClock.elapsedRealtime())) {
+            scanFailed = true
+            return
+        }
+        try {
+            scanner.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(BleInvitation.SERVICE)).build()),
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
+            scanning = true
+        } catch (_: RuntimeException) {
+            scanFailed = true
+        }
+    }
+
+    fun peers(now: Long): List<NearbyPeer> {
+        seen.values.removeAll { now - it.lastSeen > 7_000 }
+        return seen.values.filter { it.beacon.availableTo(id) }.sortedBy { it.beacon.id.toULong() }
+    }
+
+    fun beacon(data: NearbyBeacon?) {
+        if (advertised == data) return
+        scout?.let { runCatching { advertiser?.stopAdvertising(it) } }
+        scout = null
+        advertised = data
+        if (data == null || !canAdvertise || closed) return
+        val callback = object : AdvertiseCallback() {
+            override fun onStartFailure(errorCode: Int) {
+                handler.post {
+                    if (!closed && scout === this) {
+                        advertiseFailed = true
+                        ProximityDiagnostics.record("Nearby beacon failed status=$errorCode")
+                    }
+                }
+            }
+        }
+        scout = callback
+        runCatching {
+            advertiser?.startAdvertising(
+                AdvertiseSettings.Builder().setConnectable(false)
+                    .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY).build(),
+                AdvertiseData.Builder().addServiceUuid(ParcelUuid(BleInvitation.SERVICE)).build(),
+                nearbyScanResponse(data), callback
+            )
+        }.onFailure { advertiseFailed = true }
+    }
+
+    override fun close() {
+        if (closed) return
+        beacon(null)
+        closed = true
+        if (scanning) runCatching { scanner?.stopScan(scan) }
+        handler.removeCallbacksAndMessages(null)
+    }
+}

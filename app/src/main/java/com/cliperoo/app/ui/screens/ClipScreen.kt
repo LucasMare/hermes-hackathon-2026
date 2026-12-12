@@ -20,8 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
 import com.cliperoo.app.data.*
-import com.cliperoo.app.nfc.rememberNfcNotice
-import com.cliperoo.app.nfc.ProximityDiagnostics
 import com.cliperoo.app.ui.components.*
 import com.cliperoo.app.ui.theme.CliperooColors
 import kotlinx.coroutines.launch
@@ -29,6 +27,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppController,
                onOpenArchive: () -> Unit,
+               onClose: () -> Unit,
+               active: Boolean = true,
                modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val paperOnly = ClipStickerOffer()
@@ -80,32 +80,15 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
             val preview = socialStatus.preview
             val enabled = !socialStatus.loading && !socialStatus.syncing
             if (socialStatus.syncing) Text("Reconnecting to your invitation…")
-            if (socialStatus.code == null) {
-                SharingNote()
-                InviteRoles(enabled, { scope.launch {
-                    ProximityDiagnostics.record("Firebase create requested")
-                    controller.session.create(paperOnly)
-                    val result = controller.session.state.value
-                    ProximityDiagnostics.firebase("create", result.code != null, result.error)
-                } }, { code -> scope.launch {
-                    ProximityDiagnostics.record("Firebase join requested")
-                    controller.session.join(code, paperOnly)
-                    val result = controller.session.state.value
-                    ProximityDiagnostics.firebase("join", result.code != null, result.error)
-                } })
-            } else if (preview?.other != null) {
+            if (preview?.other != null) {
+                Text("Ready to exchange", style = MaterialTheme.typography.titleLarge)
                 PeerConsent(preview.own, preview.other, preview.ownConfirmed, preview.otherConfirmed,
                     enabled && preview.invitation.expiresAt > System.currentTimeMillis(),
                     { scope.launch { controller.session.confirm(preview) } },
                     { scope.launch { controller.session.cancel() } },
                     { gift -> scope.launch { controller.session.updateOffer(preview, gift) } })
             } else {
-                if (preview != null && !socialStatus.syncing) HostInvitation(preview.invitation)
-                else Text("Waiting for the server to verify the invitation…")
-                TextButton(enabled = enabled, onClick = { scope.launch { controller.session.cancel() } }) { Text("Cancel invitation") }
-                if (socialStatus.error != null) TextButton(onClick = { scope.launch { controller.session.refreshPreview() } }) {
-                    Text("Retry preview")
-                }
+                AutomaticClip(controller, active, onClose)
             }
         }
     }
@@ -115,37 +98,6 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
 private fun SharingNote() {
     Text("Your partner can preview your current Paper, including its folds and stickers. You both decide whether to save the exchange.",
         style = MaterialTheme.typography.bodyMedium)
-}
-
-@Composable
-internal fun InviteRoles(enabled: Boolean, host: () -> Unit, join: (String) -> Unit) {
-    var reader by rememberSaveable { mutableStateOf(false) }
-    var ble by remember { mutableStateOf(false) }
-    val notice = rememberNfcNotice(null, reader && enabled && !ble) { code -> reader = false; join(code) }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        ClipInkIcon(tint = CliperooColors.SageDeep, size = 58.dp)
-        Text(if (reader) "Ready to read" else "Bring two Papers together", style = MaterialTheme.typography.titleLarge)
-        Text(if (reader) "Hold the backs of both unlocked phones together. Your friend must host an invitation."
-            else "One person hosts. The other joins by tapping phones.", style = MaterialTheme.typography.bodyMedium)
-        notice?.let { Text(it, color = CliperooColors.MutedInk) }
-        if (!reader && !ble) Button(onClick = host, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Host invitation") }
-        OutlinedButton(onClick = { reader = !reader }, enabled = enabled && !ble && (reader || notice == null),
-            modifier = Modifier.fillMaxWidth()) { Text(if (reader) "Stop reading" else "Join by NFC") }
-        BleTransport(available = enabled && !reader, activeChanged = { ble = it }, token = join)
-    }
-}
-
-@Composable
-private fun HostInvitation(invite: ClipInvitation) {
-    var ble by remember(invite.code) { mutableStateOf(false) }
-    val notice = rememberNfcNotice(invite.takeUnless { ble }, false) {}
-    Text(when {
-        ble -> "Bluetooth host"
-        notice == null -> "Ready for a tap"
-        else -> "Invitation created"
-    }, style = MaterialTheme.typography.titleLarge)
-    if (!ble) Text(notice ?: "Ask your friend to choose Join by NFC. Hold the backs of your unlocked phones together.")
-    BleTransport(invite, activeChanged = { ble = it }) {}
 }
 
 @Composable
@@ -209,6 +161,7 @@ private fun Filed(peer: PaperSnapshot, open: () -> Unit) {
             drawRect(Color(0xffdbd0b8), topLeft = Offset(0f, size.height * .15f), size = Size(size.width, size.height * .85f))
         }
     }
+    Text("Exchange completed", style = MaterialTheme.typography.headlineSmall)
     Text("Filed with ${peer.name.ifBlank { "your friend" }}", style = MaterialTheme.typography.titleLarge)
     Button(onClick = open) { Text("Open Archive") }
 }

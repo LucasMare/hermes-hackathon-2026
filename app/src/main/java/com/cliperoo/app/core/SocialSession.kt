@@ -158,12 +158,14 @@ class SocialSession internal constructor(
         if (status.value.completed) status.value = SocialStatus(signedIn = status.value.signedIn)
     }
 
-    suspend fun cancel() = runAction("Could not cancel this invitation.") {
+    suspend fun cancel(notify: Boolean = true, onlyOpen: Boolean = false) = runAction("Could not cancel this invitation.") {
         val code = checkNotNull(status.value.code)
         val live = this as ObservableConsentGateway
         val profile = local.value.profile
-        withContext(Dispatchers.IO) { live.cancelInvitation(code, profile) }
-        endCancelledInvite(code)
+        val result = withContext(Dispatchers.IO) { live.cancelInvitation(code, profile, onlyOpen) }
+        if (result.status == InvitationStatus.CANCELLED && state.value.code == code) {
+            if (notify) endCancelledInvite(code) else endInvite(null)
+        }
     }
 
     private fun endCancelledInvite(code: String) {

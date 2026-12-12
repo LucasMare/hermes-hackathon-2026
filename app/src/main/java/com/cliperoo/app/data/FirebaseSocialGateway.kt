@@ -27,7 +27,7 @@ import java.security.SecureRandom
 interface ObservableConsentGateway : ConsentGateway {
     fun observeInvitation(code: String): Flow<InvitationState?>
     suspend fun updateOffer(preview: ConsentPreview, gift: StickerGift?): InvitationState
-    suspend fun cancelInvitation(code: String, profile: Profile): InvitationState
+    suspend fun cancelInvitation(code: String, profile: Profile, onlyOpen: Boolean = false): InvitationState
 }
 
 class FirebaseSocialGateway(
@@ -198,10 +198,10 @@ class FirebaseSocialGateway(
             .toInvitationState()
     }
 
-    override suspend fun cancelInvitation(code: String, profile: Profile): InvitationState {
+    override suspend fun cancelInvitation(code: String, profile: Profile, onlyOpen: Boolean): InvitationState {
         val uid = requireAuthenticatedUid(profile)
         val normalizedCode = ClipQrCodec.parseCode(code)
-        return backend.cancelInvitation(normalizedCode, uid).toInvitationState()
+        return backend.cancelInvitation(normalizedCode, uid, onlyOpen).toInvitationState()
     }
 
     suspend fun deleteAccount(profile: Profile) {

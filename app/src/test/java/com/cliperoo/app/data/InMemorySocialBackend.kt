@@ -248,7 +248,7 @@ class InMemorySocialBackend(
         }
     }
 
-    override suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord {
+    override suspend fun cancelInvitation(code: String, actorUid: String, onlyOpen: Boolean): InvitationRecord {
         store.requireOnline()
         if (signedInUid != actorUid) throw SocialException.PermissionDenied("Actor UID mismatch.")
         val current = store.invitations[code]
@@ -256,6 +256,7 @@ class InMemorySocialBackend(
         if (actorUid !in current.participantUids) {
             throw SocialException.PermissionDenied("Not a participant.")
         }
+        if (onlyOpen && current.status != InvitationStatus.OPEN) return current
         return when (current.status) {
             InvitationStatus.COMPLETED -> throw SocialException.InvitationAlreadyCompleted("Cannot cancel completed CLIP.")
             InvitationStatus.CANCELLED -> current
