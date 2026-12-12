@@ -46,13 +46,17 @@ import androidx.compose.ui.unit.sp
 import com.cliperoo.app.core.AppController
 import com.cliperoo.app.core.ClipperMood
 import com.cliperoo.app.core.LocalState
+import com.cliperoo.app.core.Mode
+import com.cliperoo.app.core.SocialStatus
 import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.core.appOptions
 import com.cliperoo.app.core.stickerCatalog
 import com.cliperoo.app.ui.components.CheckInkIcon
 import com.cliperoo.app.ui.components.ClipperMascot
+import com.cliperoo.app.ui.components.LiveSignInGateCard
 import com.cliperoo.app.ui.components.ModeBanner
 import com.cliperoo.app.ui.components.PaperSheet
+import com.cliperoo.app.ui.components.SocialErrorBanner
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
 import com.cliperoo.app.ui.theme.paperStyleLabel
@@ -61,11 +65,16 @@ import com.cliperoo.app.ui.theme.stickerLabel
 @Composable
 fun OnboardingScreen(
     state: LocalState,
+    socialStatus: SocialStatus,
     controller: AppController,
+    onSignIn: () -> Unit,
+    onLiveSaveAndFinish: () -> Unit,
     onFinish: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
+    val isLiveSocial = controller.social.mode == Mode.LIVE
+    val canEditProfile = !isLiveSocial || socialStatus.signedIn
 
     Column(
         modifier = modifier
@@ -90,7 +99,10 @@ fun OnboardingScreen(
                     ) {}
                 }
             }
-            TextButton(onClick = onFinish) {
+            TextButton(
+                onClick = onFinish,
+                enabled = !socialStatus.loading
+            ) {
                 Text("Skip to desk", color = CliperooColors.MutedInk)
             }
         }
@@ -98,8 +110,20 @@ fun OnboardingScreen(
         ModeBanner(
             wellbeingMode = controller.wellbeing.mode,
             socialMode = controller.social.mode,
-            wellbeingAvailable = state.wellbeing.available
+            wellbeingAvailable = state.wellbeing.available,
+            socialSignedIn = socialStatus.signedIn
         )
+
+        if (isLiveSocial && !socialStatus.signedIn && step < 2) {
+            LiveSignInGateCard(
+                status = socialStatus,
+                actionLabel = "Sign in to customize live profile",
+                description = "Live social mode requires signing in before editing or saving your cloud profile.",
+                onSignIn = onSignIn
+            )
+        } else if (isLiveSocial && socialStatus.error != null) {
+            SocialErrorBanner(error = socialStatus.error)
+        }
 
         AnimatedContent(
             targetState = step,
@@ -109,10 +133,12 @@ fun OnboardingScreen(
             when (currentStep) {
                 0 -> OnboardingWelcomeStep(
                     name = state.profile.name,
+                    enabled = canEditProfile && !socialStatus.loading,
                     onNameChange = controller::name
                 )
                 1 -> OnboardingPaperStep(
                     state = state,
+                    enabled = canEditProfile && !socialStatus.loading,
                     onStyleChange = controller::style,
                     onSignatureChange = controller::signature
                 )
@@ -132,6 +158,7 @@ fun OnboardingScreen(
             if (step > 0) {
                 OutlinedButton(
                     onClick = { step -= 1 },
+                    enabled = !socialStatus.loading,
                     modifier = Modifier
                         .weight(1f)
                         .height(50.dp),
@@ -143,15 +170,28 @@ fun OnboardingScreen(
             }
             Button(
                 onClick = {
-                    if (step < 2) step += 1 else onFinish()
+                    if (step < 2) {
+                        step += 1
+                    } else if (isLiveSocial && socialStatus.signedIn) {
+                        onLiveSaveAndFinish()
+                    } else {
+                        onFinish()
+                    }
                 },
+                enabled = !socialStatus.loading,
                 modifier = Modifier
                     .weight(1.4f)
                     .height(50.dp),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary)
             ) {
-                Text(if (step < 2) "Continue" else "Open my desk")
+                Text(
+                    when {
+                        step < 2 -> "Continue"
+                        isLiveSocial && socialStatus.signedIn -> "Save & open desk"
+                        else -> "Open my desk"
+                    }
+                )
             }
         }
     }
@@ -160,6 +200,7 @@ fun OnboardingScreen(
 @Composable
 private fun OnboardingWelcomeStep(
     name: String,
+    enabled: Boolean,
     onNameChange: (String) -> Unit
 ) {
     Column(
@@ -212,6 +253,7 @@ private fun OnboardingWelcomeStep(
         OutlinedTextField(
             value = name,
             onValueChange = onNameChange,
+            enabled = enabled,
             label = { Text("What should Clipper call you?") },
             placeholder = { Text("Your name or nickname (optional)") },
             singleLine = true,
@@ -230,6 +272,7 @@ private fun OnboardingWelcomeStep(
 @Composable
 private fun OnboardingPaperStep(
     state: LocalState,
+    enabled: Boolean,
     onStyleChange: (String) -> Unit,
     onSignatureChange: (String) -> Unit
 ) {
@@ -275,7 +318,7 @@ private fun OnboardingPaperStep(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .clickable(role = Role.RadioButton) { onStyleChange(style) },
+                        .clickable(enabled = enabled, role = Role.RadioButton) { onStyleChange(style) },
                     shape = RoundedCornerShape(14.dp),
                     color = if (selected) CliperooColors.DeskSurfaceElevated else CliperooColors.DeskSurface,
                     border = BorderStroke(
@@ -326,7 +369,7 @@ private fun OnboardingPaperStep(
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp)
-                            .clickable(role = Role.RadioButton) { onSignatureChange(id) },
+                            .clickable(enabled = enabled, role = Role.RadioButton) { onSignatureChange(id) },
                         shape = RoundedCornerShape(14.dp),
                         color = if (selected) CliperooColors.SageSoft else CliperooColors.DeskSurfaceElevated,
                         border = BorderStroke(

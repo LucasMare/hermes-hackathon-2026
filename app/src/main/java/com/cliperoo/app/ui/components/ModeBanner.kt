@@ -22,16 +22,25 @@ fun ModeBanner(
     wellbeingMode: Mode,
     socialMode: Mode,
     wellbeingAvailable: Boolean,
+    socialSignedIn: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isAnyDemo = wellbeingMode == Mode.DEMO || socialMode == Mode.DEMO
     val usageLabel = when {
         wellbeingMode == Mode.DEMO -> "simulated habits"
-        !wellbeingAvailable -> "permission paused"
+        !wellbeingAvailable -> "usage paused"
         else -> "live habits"
     }
-    val socialLabel = if (socialMode == Mode.DEMO) "local demo CLIP" else "live CLIP"
-    val prefix = if (isAnyDemo) "DEMO" else "LIVE"
+    val socialLabel = when {
+        socialMode == Mode.DEMO -> "local demo CLIP"
+        socialSignedIn -> "live CLIP ready"
+        else -> "live sign-in needed"
+    }
+    val prefix = when {
+        wellbeingMode == Mode.DEMO && socialMode == Mode.DEMO -> "DEMO"
+        wellbeingMode == Mode.LIVE && socialMode == Mode.LIVE -> "LIVE"
+        else -> "HYBRID"
+    }
     val container = if (isAnyDemo) CliperooColors.TerracottaWash else CliperooColors.SageSoft
     val border = if (isAnyDemo) CliperooColors.Terracotta.copy(alpha = 0.35f) else CliperooColors.SagePrimary.copy(alpha = 0.35f)
     val textColor = if (isAnyDemo) CliperooColors.Terracotta else CliperooColors.SageDeep

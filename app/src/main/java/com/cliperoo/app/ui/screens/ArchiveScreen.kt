@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -33,10 +35,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.ClipEvent
 import com.cliperoo.app.core.LocalState
+import com.cliperoo.app.core.Mode
+import com.cliperoo.app.core.SocialStatus
 import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.core.stickerCatalog
 import com.cliperoo.app.ui.components.ArchiveInkIcon
+import com.cliperoo.app.ui.components.LiveSignInGateCard
 import com.cliperoo.app.ui.components.PaperSheet
+import com.cliperoo.app.ui.components.SocialErrorBanner
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
 import com.cliperoo.app.ui.theme.stickerLabel
@@ -47,6 +53,10 @@ import java.util.Date
 @Composable
 fun ArchiveScreen(
     state: LocalState,
+    socialMode: Mode,
+    socialStatus: SocialStatus,
+    onSignIn: () -> Unit,
+    onRefreshArchive: () -> Unit,
     onOpenClip: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -88,6 +98,42 @@ fun ArchiveScreen(
                     color = CliperooColors.SageDeep,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
+            }
+        }
+
+        if (socialMode == Mode.LIVE) {
+            if (!socialStatus.signedIn) {
+                LiveSignInGateCard(
+                    status = socialStatus,
+                    actionLabel = "Sign in to load Archive",
+                    description = "Sign in with your live account to fetch your preserved CLIP snapshots.",
+                    onSignIn = onSignIn
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (socialStatus.error != null) {
+                        SocialErrorBanner(error = socialStatus.error)
+                    }
+                    OutlinedButton(
+                        onClick = onRefreshArchive,
+                        enabled = !socialStatus.loading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CliperooColors.DeskBorder)
+                    ) {
+                        if (socialStatus.loading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = CliperooColors.SagePrimary
+                            )
+                        } else {
+                            Text("Refresh cloud Archive", color = CliperooColors.ForestInk)
+                        }
+                    }
+                }
             }
         }
 

@@ -31,6 +31,7 @@ import com.cliperoo.app.core.LocalState
 import com.cliperoo.app.core.Mode
 import com.cliperoo.app.ui.components.ClipperDialogueCard
 import com.cliperoo.app.ui.components.PaperSheet
+import com.cliperoo.app.ui.components.UsageAccessUnavailableCard
 import com.cliperoo.app.ui.components.clipperDialogue
 import com.cliperoo.app.ui.theme.CliperooColors
 
@@ -215,6 +216,8 @@ fun HomeScreen(
                     }
                 }
             }
+        } else if (!state.wellbeing.available) {
+            UsageAccessUnavailableCard(onRefresh = controller::refresh)
         } else {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -226,13 +229,6 @@ fun HomeScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (!state.wellbeing.available) {
-                        Text(
-                            text = "Usage access permission is currently unavailable. Check Apps or system settings to enable gentle observation.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CliperooColors.Terracotta
-                        )
-                    }
                     Button(
                         onClick = { controller.refresh() },
                         modifier = Modifier

@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import com.cliperoo.app.core.AppController
 import com.cliperoo.app.core.LocalState
 import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.appOptions
+import com.cliperoo.app.ui.components.UsageAccessUnavailableCard
 import com.cliperoo.app.ui.theme.CliperooColors
 
 @Composable
@@ -79,38 +79,7 @@ fun AppsScreen(
 
         // Live permission / availability notice (never silently fakes available)
         if (controller.wellbeing.mode == Mode.LIVE && !state.wellbeing.available) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = CliperooColors.TerracottaWash,
-                border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.4f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Usage access permission is unavailable",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CliperooColors.Terracotta
-                    )
-                    Text(
-                        text = "Grant Usage Access for Cliperoo in Android Settings so live monitoring can observe these apps. Unknown access never penalizes your paper.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CliperooColors.ForestInk
-                    )
-                    OutlinedButton(
-                        onClick = { controller.refresh() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.5f))
-                    ) {
-                        Text("Check permission again", color = CliperooColors.Terracotta)
-                    }
-                }
-            }
+            UsageAccessUnavailableCard(onRefresh = controller::refresh)
         } else if (controller.wellbeing.mode == Mode.DEMO) {
             Text(
                 text = "DEMO • Selection is saved locally. Use the Home demo controls to test creases and recovery.",
