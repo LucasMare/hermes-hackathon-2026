@@ -12,6 +12,7 @@ import com.cliperoo.app.core.*
 import com.cliperoo.app.wellbeing.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 @Composable internal fun DeveloperToolsEntry(open: () -> Unit) {
@@ -106,6 +107,58 @@ private fun NotificationTools(controller: AppController) {
     val gateway = controller.wellbeing as? AndroidWellbeingGateway
     val scope = rememberCoroutineScope()
     var feedback by remember { mutableStateOf("") }
+    var checkpoint by remember { mutableStateOf<BehavioralCheckpoint?>(null) }
+    var worker by remember { mutableStateOf("Unknown") }
+    val latest = gateway?.latestSnapshot?.collectAsStateWithLifecycle()?.value
+    val job = (HabitMonitorService.lastEvaluation ?: latest)
+    var response by remember { mutableStateOf(NotificationResponses.last(context)) }
+    Text("Service · ${if (HabitMonitorService.running) "running" else "stopped"}")
+    Text("Last selected opening · ${HabitMonitorService.lastOpening ?: "none"}")
+    Text("Last evaluation · ${job?.evaluatedAtMs ?: "none"}")
+    Text("Evaluation · ${job?.explanation.orEmpty()}")
+    Text("Intervention · ${job?.intervention.orEmpty()}")
+    Text("Strain change · ${job?.strainDelta ?: 0.0}")
+    Text("Last monitoring error · ${HabitMonitorService.lastError ?: "none"}")
+    Text("Response · ${response ?: "none"}")
+    Text("Global cooldown timestamp · ${checkpoint?.lastNotifiedAtMs ?: "none"}")
+    Text("Foreground session · ${checkpoint?.activeSessionPackage ?: "none"}")
+    Text("WorkManager · $worker")
+    TextButton(onClick = {
+        scope.launch {
+            checkpoint = withContext(Dispatchers.IO) { gateway?.checkpoint() }
+            worker = withContext(Dispatchers.IO) {
+                androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(AlertOptions.WORK)
+                    .first().joinToString { it.state.name }.ifBlank { "unscheduled" }
+            }
+            response = NotificationResponses.last(context)
+        }
+    }) { Text("Refresh diagnostics") }
+    TextButton(onClick = {
+        scope.launch {
+            val state = controller.state.value
+            val evaluated = gateway?.refreshAsync(state.selectedApps, state.wellbeing)
+            val saved = withContext(Dispatchers.IO) { gateway?.checkpoint() }
+            feedback = if (saved == null || evaluated == null) "LIVE wellbeing is required"
+            else ClipperNotificationPolicy().suppression(evaluated, saved.lastNotifiedMood,
+                saved.lastNotifiedAtMs, System.currentTimeMillis(), false) ?: "Eligible under policy. No test alert posted."
+        }
+    }) { Text("Evaluate notification policy now") }
+    TextButton(onClick = {
+        val options = AlertOptions.read(context)
+        options.copy(quietNights = !options.quietNights).save(context)
+        feedback = if (options.quietNights) "Quiet hours disabled. Restore defaults when finished." else "Quiet hours enabled."
+    }) { Text("Toggle quiet hours for testing") }
+    TextButton(onClick = {
+        AlertOptions(enabled = false, quietNights = true).save(context)
+        NotificationResponses.clear(context)
+        response = null
+        feedback = "Default notification preferences restored"
+    }) { Text("Restore notification defaults") }
+    ClipperMood.entries.forEach { mood ->
+        TextButton(onClick = { feedback = if (notifier.testQuestion(mood)) "Posted. Answer from Android’s notification shade." else "Android blocked posting" }) {
+            Text("Test question · ${mood.name.lowercase()}")
+        }
+    }
     Text("Channel enabled · ${notifier.channelEnabled()}")
     Text("App permission · ${AndroidUsageAccessChecker(context).isNotificationPermissionGranted()}")
     Button(onClick = { feedback = if (notifier.test()) "Native test posted" else "Android blocked posting" }) {

@@ -138,6 +138,7 @@ class WellbeingCoordinator(
         }
 
         var nextCheckpoint = outcome.nextCheckpoint
+        var intervention = if (notifyIfEligible) "Suppressed: no new deterioration" else "Foreground evaluation only"
         if (notifyIfEligible && outcome.snapshot.availability == MonitoringAvailability.ACTIVE &&
             outcome.nextCheckpoint.rawStrain > stored.rawStrain) {
             val message = notificationPolicy.evaluate(
@@ -148,6 +149,12 @@ class WellbeingCoordinator(
                 isAppInForeground = isAppInForeground,
             )
             val sent = if (message != null) notifier.notify(message) else false
+            intervention = when {
+                sent -> "Sent"
+                message != null -> "Suppressed by notification preferences, permission, channel or snooze"
+                else -> notificationPolicy.suppression(outcome.snapshot, stored.lastNotifiedMood,
+                    stored.lastNotifiedAtMs, nowMs, isAppInForeground).orEmpty()
+            }
             val nextMood = notificationPolicy.nextTrackedNotifiedMood(
                 currentMood = outcome.snapshot.wellbeing.mood,
                 previousNotifiedMood = stored.lastNotifiedMood,
@@ -166,8 +173,10 @@ class WellbeingCoordinator(
         }
 
         checkpointStore.save(nextCheckpoint)
-        mutableSnapshot.value = outcome.snapshot
-        return outcome.snapshot
+        val evaluated = outcome.snapshot.copy(intervention = intervention,
+            strainDelta = nextCheckpoint.rawStrain - stored.rawStrain)
+        mutableSnapshot.value = evaluated
+        return evaluated
     }
 
     internal fun updateCheckpoint(transform: (BehavioralCheckpoint) -> BehavioralCheckpoint) = synchronized(stateLock) {

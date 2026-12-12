@@ -29,7 +29,7 @@ internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean)
 
     companion object {
         private const val FILE = "clipper_alerts"
-        private const val WORK = "cliperoo.contextual"
+        internal const val WORK = "cliperoo.contextual"
         fun read(context: Context): AlertOptions {
             val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
             return AlertOptions(prefs.getBoolean("enabled", false), prefs.getBoolean("quiet", true))

@@ -1,6 +1,7 @@
 package com.cliperoo.app.wellbeing
 
 import android.Manifest
+import com.cliperoo.app.core.ClipperMood
 import androidx.core.app.NotificationCompat
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -40,13 +41,21 @@ class AndroidClipperNotifier(
 
     override fun notify(message: ClipperNotificationMessage): Boolean {
         if (ClipperWorker.visible || !AlertOptions.read(appContext).permits(
-                BuildConfig.USAGE_MODE == "LIVE", true, LocalTime.now().hour)) return false
+                BuildConfig.USAGE_MODE == "LIVE", true, LocalTime.now().hour) ||
+            NotificationResponses.snoozed(appContext)) return false
         return post(message.title, message.body, NOTIFICATION_ID)
     }
 
     fun test(): Boolean = BuildConfig.DEBUG && post(
         "Clipper • test", "Paperclip reporting for duty. This is a test notification.", NOTIFICATION_ID + 1
     )
+
+    internal fun testQuestion(mood: ClipperMood): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        val message = if (mood == ClipperMood.HAPPY) "How is this moment feeling?"
+            else ClipperNotificationPolicy().messageFor(mood, emptySet()).body
+        return post("Clipper · ${mood.name.lowercase()} test", message, NOTIFICATION_ID + 1)
+    }
 
     fun channelEnabled(): Boolean {
         val manager = appContext.getSystemService(NotificationManager::class.java) ?: return false
@@ -86,6 +95,8 @@ class AndroidClipperNotifier(
             .setContentIntent(contentPendingIntent)
             .setAutoCancel(true)
             .setTimeoutAfter(60 * 60_000L)
+            .addAction(0, "I’ll take a break", NotificationResponses.action(appContext, id, NotificationResponses.BREAK))
+            .addAction(0, "Not now", NotificationResponses.action(appContext, id, NotificationResponses.DISMISS))
             .build()
 
         return try {

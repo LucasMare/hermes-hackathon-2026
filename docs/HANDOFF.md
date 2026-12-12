@@ -98,3 +98,10 @@ Development continues on `feat/cliperoo-v3`, based on the published product-poli
 - Synthetic events advance a separate in-memory timeline through `DigitalStrainEngine`. Reset clears that timeline independently of real Android history. The notification section can post a native test and clear the global cooldown.
 - The next checkpoint is interactive notification responses and diagnostics. Near-real-time monitoring, BLE and remote exchange prevention, authentication switching, and server inspection are still open. Production rules remain at the previously documented incompatible version.
 - Changed files are the build-variant Developer Tools entry points, Settings and app navigation, the Android wellbeing gateway and checkpoint classes, and the coordinator regression test. The regression covers persistence across coordinator re-creation, paused background evaluation, and resuming real behavior.
+
+## V3 checkpoint 2
+
+- Native contextual notifications have two Android actions. The non-exported receiver dismisses the notification and records the last response locally. Real responses pause alerts for 30 minutes. Test responses leave the real snooze unchanged.
+- Opt-in faster observation is a user-started, stoppable foreground service. It polls recent Android usage events every five seconds when the display is interactive and Cliperoo is in the background. Android event delivery and process limits still apply. WorkManager remains the fallback.
+- Diagnostics expose policy suppression, cooldown and active session, service state, WorkManager, last evaluation and Android usage errors. The service has not been exercised on a connected handset. Google Play review of the special-use foreground service is separate from local APK verification.
+- Changed files are the notification policy, notifier and response receiver, worker and service, behavioral diagnostics, Settings and debug console. The Paper artwork was moved to overlap its top edge while sticker placements and stored snapshots were preserved.

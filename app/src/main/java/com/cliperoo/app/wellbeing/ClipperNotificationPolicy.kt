@@ -32,24 +32,18 @@ class ClipperNotificationPolicy(
         nowMs: Long,
         isAppInForeground: Boolean,
     ): ClipperNotificationMessage? {
-        if (isAppInForeground || !snapshot.wellbeing.available) return null
-        if (snapshot.availability != MonitoringAvailability.ACTIVE) return null
+        return if (suppression(snapshot, previousNotifiedMood, lastNotifiedAtMs, nowMs, isAppInForeground) == null)
+            messageFor(snapshot.wellbeing.mood, snapshot.patterns) else null
+    }
 
-        val mood = snapshot.wellbeing.mood
-        if (mood == ClipperMood.HAPPY) return null
-
-        if (lastNotifiedAtMs != null && nowMs - lastNotifiedAtMs < minCooldownMs) {
-            // Allow breaking cooldown only if mood escalated sharply to EXHAUSTED from a milder tier?
-            // Keep strict cooldown by default so Clipper never feels nagging.
-            return null
-        }
-
-        if (previousNotifiedMood != null && mood.ordinal <= previousNotifiedMood.ordinal) {
-            // Wait until Clipper either recovers (resets previousNotifiedMood) or worsens further.
-            return null
-        }
-
-        return messageFor(mood, snapshot.patterns)
+    internal fun suppression(snapshot: BehavioralSnapshot, previousNotifiedMood: ClipperMood?,
+                             lastNotifiedAtMs: Long?, nowMs: Long, foreground: Boolean): String? = when {
+        foreground -> "Cliperoo is visible"
+        !snapshot.wellbeing.available || snapshot.availability != MonitoringAvailability.ACTIVE -> "Usage data unavailable or paused"
+        snapshot.wellbeing.mood == ClipperMood.HAPPY -> "Paper is settled"
+        lastNotifiedAtMs != null && nowMs - lastNotifiedAtMs < minCooldownMs -> "Global cooldown active"
+        previousNotifiedMood != null && snapshot.wellbeing.mood.ordinal <= previousNotifiedMood.ordinal -> "This episode was already acknowledged"
+        else -> null
     }
 
     /**
@@ -67,7 +61,7 @@ class ClipperNotificationPolicy(
         else -> previousNotifiedMood
     }
 
-    private fun messageFor(
+    internal fun messageFor(
         mood: ClipperMood,
         patterns: Set<UsagePattern>,
     ): ClipperNotificationMessage = when (mood) {

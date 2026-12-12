@@ -49,7 +49,9 @@ class SmokeTest {
         click("Settings")
         screenshot("settings")
         click("Developer tools")
+        click("Notifications")
         ui.onNodeWithText("Developer • Test notification").assertExists()
+        click("Back to Settings")
         click("Done")
         val uid = LocalJsonStore(app).load().profile.id
         val source = sample()

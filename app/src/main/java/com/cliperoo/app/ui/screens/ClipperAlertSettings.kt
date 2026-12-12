@@ -55,6 +55,22 @@ internal fun ClipperAlertSettings(live: Boolean) {
                 }
             }
         }
+        if (live) {
+            Text("Faster habit checks run with an ongoing Android notification until you stop them.")
+            TextButton(onClick = {
+                if (access.checkUsageAccess() != UsageAccessStatus.GRANTED || !permitted) {
+                    feedback = "Enable Usage Access and notifications first."
+                } else {
+                    val intent = android.content.Intent(context, HabitMonitorService::class.java)
+                    feedback = runCatching { androidx.core.content.ContextCompat.startForegroundService(context, intent) }
+                        .fold({ "Monitoring requested" }, { "Android could not start monitoring" })
+                }
+            }) { Text("Start faster habit checks") }
+            TextButton(onClick = {
+                context.stopService(android.content.Intent(context, HabitMonitorService::class.java))
+                feedback = "Faster monitoring stopped"
+            }) { Text("Stop faster habit checks") }
+        }
         if (!permitted) {
             TextButton(onClick = {
                 runCatching { context.startActivity(access.createNotificationSettingsIntent()) }

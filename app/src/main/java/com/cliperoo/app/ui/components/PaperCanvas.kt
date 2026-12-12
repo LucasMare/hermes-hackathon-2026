@@ -266,7 +266,8 @@ fun PaperSheet(
 
         // Clipper mascot clipped near top-end of the paper
         if (showClipper) {
-            Box(Modifier.align(Alignment.TopEnd).padding(end = if (compact) 6.dp else 10.dp)) {
+            Box(Modifier.align(Alignment.TopEnd).offset(y = if (compact) (-7).dp else (-16).dp)
+                .padding(end = if (compact) 10.dp else 19.dp)) {
                 ClipperMascot(
                     mood = finish.expression,
                     available = wellbeing.available,
