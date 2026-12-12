@@ -7,7 +7,7 @@ import org.json.JSONObject
 class LocalJsonStore(context: Context) : LocalStore {
     private val prefs = context.getSharedPreferences("cliperoo_local_v1", Context.MODE_PRIVATE)
     override fun load(): LocalState {
-        val raw = prefs.getString("state", null) ?: return LocalState()
+        val raw = prefs.getString("state", null) ?: return LocalState().also(::save)
         return LocalStateJson.decode(raw)
     }
     override fun save(state: LocalState) {
