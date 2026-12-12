@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
         when (section) {
             "Wellbeing" -> WellbeingEditor(controller)
             "Notifications" -> NotificationTools(controller)
+            "Proximity Diagnostics" -> ProximityTools(controller)
             else -> Text("This section is pending.")
         }
     }

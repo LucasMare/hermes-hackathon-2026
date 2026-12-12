@@ -47,10 +47,10 @@ internal fun rememberNfcNotice(host: ClipInvitation?, reading: Boolean, onToken:
         val delivered = AtomicBoolean(false)
         var readerEnabled = false
         notice = when {
-            activity == null || adapter == null -> "NFC unavailable. Use QR or a code."
-            !radioEnabled -> "NFC is off. Enable it in Android Settings or use QR or a code."
+            activity == null || adapter == null -> "NFC unavailable. Use Bluetooth."
+            !radioEnabled -> "NFC is off. Enable it in Android Settings or use Bluetooth."
             host != null && !context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION) ->
-                "This phone cannot host by NFC. Show your QR or code."
+                "This phone cannot host by NFC. Use Bluetooth."
             else -> null
         }
         if (notice == null && activity != null && adapter != null) {
@@ -68,14 +68,17 @@ internal fun rememberNfcNotice(host: ClipInvitation?, reading: Boolean, onToken:
                         }.getOrNull()
                         activity.runOnUiThread {
                             if (active.get() && !delivered.get()) {
-                                if (token == null) notice = "Couldn’t read this invitation. Hold the phones together again, or use QR."
-                                else if (delivered.compareAndSet(false, true)) callback(token)
+                                if (token == null) notice = "Couldn’t read this invitation. Hold the phones together again, or use Bluetooth."
+                                else if (delivered.compareAndSet(false, true)) {
+                                    ProximityDiagnostics.lastHandshake = "NFC token received"
+                                    callback(token)
+                                }
                             }
                         }
                     }, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null)
                     readerEnabled = true
                 } catch (_: RuntimeException) {
-                    notice = "Reader unavailable. Use QR or a code."
+                    notice = "Reader unavailable. Use Bluetooth."
                 }
             }
         }

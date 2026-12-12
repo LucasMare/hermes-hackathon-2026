@@ -105,3 +105,9 @@ Development continues on `feat/cliperoo-v3`, based on the published product-poli
 - Opt-in faster observation is a user-started, stoppable foreground service. It polls recent Android usage events every five seconds when the display is interactive and Cliperoo is in the background. Android event delivery and process limits still apply. WorkManager remains the fallback.
 - Diagnostics expose policy suppression, cooldown and active session, service state, WorkManager, last evaluation and Android usage errors. The service has not been exercised on a connected handset. Google Play review of the special-use foreground service is separate from local APK verification.
 - Changed files are the notification policy, notifier and response receiver, worker and service, behavioral diagnostics, Settings and debug console. The Paper artwork was moved to overlap its top edge while sticker placements and stored snapshots were preserved.
+
+## V3 checkpoint 3
+
+- Nearby exchange prefers NFC. Bluetooth fallback uses a scoped foreground scan, GATT service and short-lived invitation token. The production client no longer displays or accepts the bearer token through QR or manual entry. Consent, atomic completion and the Archive still use the existing Firestore protocol.
+- The transport establishes receipt of a token on the local radio path. The current backend continues to authenticate based on possession plus participant consent. Neither older compatible clients distributing their tokens nor custom token relay is prevented by this client change.
+- Android 12+ requests Nearby Devices permissions on demand. Older Android requires Location permission for BLE scans. Cliperoo does not collect location data. Physical NFC and BLE testing remains pending. BLE capability and a real debug transport are available in Proximity Diagnostics.

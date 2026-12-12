@@ -126,8 +126,7 @@ class SmokeTest {
         ui.waitForIdle()
         check(com.cliperoo.app.nfc.ClipHostService.foregroundInvite == token)
         screenshot("nfc-invitation")
-        click("Show QR and invitation code")
-        ui.onNodeWithContentDescription("Invitation QR").assertExists()
+        ui.onNodeWithText("Show QR and invitation code").assertDoesNotExist()
         val service = org.robolectric.Robolectric.buildService(com.cliperoo.app.nfc.ClipHostService::class.java).create()
         val command = com.cliperoo.app.nfc.ClipApdu.select
         val code = checkNotNull(com.cliperoo.app.nfc.ClipApdu.decode(service.get().processCommandApdu(command, null)))

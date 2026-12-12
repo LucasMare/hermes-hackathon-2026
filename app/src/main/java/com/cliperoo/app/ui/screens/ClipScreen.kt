@@ -1,14 +1,10 @@
 package com.cliperoo.app.ui.screens
 
-import android.Manifest
 import android.view.HapticFeedbackConstants
 import android.view.SoundEffectConstants
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,12 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
@@ -110,46 +102,28 @@ private fun SharingNote() {
 @Composable
 internal fun InviteRoles(enabled: Boolean, host: () -> Unit, join: (String) -> Unit) {
     var reader by rememberSaveable { mutableStateOf(false) }
-    var fallback by rememberSaveable { mutableStateOf(false) }
-    var input by rememberSaveable { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    val notice = rememberNfcNotice(null, reader && enabled) { code -> reader = false; join(code) }
+    var ble by remember { mutableStateOf(false) }
+    val notice = rememberNfcNotice(null, reader && enabled && !ble) { code -> reader = false; join(code) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ClipInkIcon(tint = CliperooColors.SageDeep, size = 58.dp)
         Text(if (reader) "Ready to read" else "Bring two Papers together", style = MaterialTheme.typography.titleLarge)
         Text(if (reader) "Hold the backs of both unlocked phones together. Your friend must host an invitation."
             else "One person hosts. The other joins by tapping phones.", style = MaterialTheme.typography.bodyMedium)
         notice?.let { Text(it, color = CliperooColors.MutedInk) }
-        if (!reader) Button(onClick = host, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Host invitation") }
-        OutlinedButton(onClick = { reader = !reader }, enabled = enabled && (reader || notice == null),
+        if (!reader && !ble) Button(onClick = host, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Host invitation") }
+        OutlinedButton(onClick = { reader = !reader }, enabled = enabled && !ble && (reader || notice == null),
             modifier = Modifier.fillMaxWidth()) { Text(if (reader) "Stop reading" else "Join by NFC") }
-        TextButton(onClick = { fallback = !fallback; reader = false }) { Text("Use QR or invitation code") }
-        if (fallback) {
-            ScanInvitation(!enabled, join)
-            OutlinedTextField(input, { input = it; error = null }, label = { Text("Invitation code") }, singleLine = true)
-            TextButton(enabled = enabled && input.isNotBlank(), onClick = {
-                val code = runCatching { ClipQrCodec.parseCode(input) }.getOrNull()
-                if (code != null) join(code) else error = "Enter the 16 characters from your friend’s invitation."
-            }) { Text("Join with code") }
-            error?.let { Text(it, color = CliperooColors.Terracotta) }
-        }
+        BleTransport(available = enabled && !reader, activeChanged = { ble = it }, token = join)
     }
 }
 
 @Composable
 private fun HostInvitation(invite: ClipInvitation) {
-    val notice = rememberNfcNotice(invite, false) {}
-    var fallback by rememberSaveable(invite.code) { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
-    Text(if (notice == null) "Ready for a tap" else "Invitation ready", style = MaterialTheme.typography.titleLarge)
-    Text(notice ?: "Ask your friend to choose Join by NFC. Hold the backs of your unlocked phones together.")
-    TextButton(onClick = { fallback = !fallback }) { Text("Show QR and invitation code") }
-    if (fallback) {
-        val qr = remember(invite.code) { QrMatrixEncoder.encodeToBitmap(ClipQrCodec.encodePayload(invite)).asImageBitmap() }
-        Image(qr, "Invitation QR", Modifier.fillMaxWidth().height(192.dp))
-        Text(ClipQrCodec.formatManualCode(invite.code), style = MaterialTheme.typography.titleMedium)
-        TextButton(onClick = { clipboard.setText(AnnotatedString(invite.code)) }) { Text("Copy code") }
-    }
+    var ble by remember(invite.code) { mutableStateOf(false) }
+    val notice = rememberNfcNotice(invite.takeUnless { ble }, false) {}
+    Text(if (notice == null && !ble) "Ready for a tap" else "Invitation ready", style = MaterialTheme.typography.titleLarge)
+    if (!ble) Text(notice ?: "Ask your friend to choose Join by NFC. Hold the backs of your unlocked phones together.")
+    BleTransport(invite, activeChanged = { ble = it }) {}
 }
 
 @Composable
@@ -199,33 +173,4 @@ private fun Filed(peer: PaperSnapshot, open: () -> Unit) {
     }
     Text("Filed with ${peer.name.ifBlank { "your friend" }}", style = MaterialTheme.typography.titleLarge)
     Button(onClick = open) { Text("Open Archive") }
-}
-
-@Composable
-private fun ScanInvitation(loading: Boolean, onCode: (String) -> Unit) {
-    val context = LocalContext.current
-    if (!QrScannerSupport.hasCameraFeature(context)) return
-    var error by remember { mutableStateOf<String?>(null) }
-    val scanner = rememberLauncherForActivityResult(QrScannerSupport.createContract()) { result ->
-        when (val parsed = QrScannerSupport.handleScanResult(result)) {
-            is QrScanOutcome.Scanned -> onCode(parsed.code)
-            is QrScanOutcome.InvalidPayload -> error = "Invalid invitation. Scan again or type the code."
-            QrScanOutcome.Cancelled -> Unit
-        }
-    }
-    fun scan() {
-        try {
-            scanner.launch(QrScannerSupport.buildScanOptions())
-        } catch (_: android.content.ActivityNotFoundException) {
-            error = "Scanner unavailable. Enter the code manually."
-        }
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scan() else error = "Camera permission denied. Enter the code manually."
-    }
-    OutlinedButton(onClick = {
-        error = null
-        if (QrScannerSupport.hasCameraPermission(context)) scan() else permission.launch(Manifest.permission.CAMERA)
-    }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("Scan invitation QR") }
-    error?.let { Text(it, color = CliperooColors.Terracotta) }
 }
