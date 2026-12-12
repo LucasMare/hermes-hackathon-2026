@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -161,13 +162,19 @@ class FirestoreSocialBackend(
 
     override fun observeInvitation(code: String): Flow<InvitationRecord?> = callbackFlow {
         val inviteRef = firestore.collection(FirestorePaths.CLIP_INVITATIONS).document(code)
-        val registration = inviteRef.addSnapshotListener { snapshot, error ->
+        val registration = inviteRef.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 close(mapException(error, "Failed while observing CLIP invitation"))
                 return@addSnapshotListener
             }
-            if (snapshot == null || !snapshot.exists()) {
+            // Local estimates must never count as a second consent. Include metadata so
+            // the server acknowledgement arrives even if no field value changes.
+            if (snapshot?.metadata?.hasPendingWrites() == true) return@addSnapshotListener
+            if (snapshot == null || snapshot.metadata.isFromCache) {
                 trySend(null)
+            } else if (!snapshot.exists()) {
+                close(SocialException.InvitationNotFound("Invitation is no longer available."))
+                return@addSnapshotListener
             } else {
                 try {
                     trySend(parseInvitationRecord(snapshot))

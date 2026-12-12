@@ -20,12 +20,17 @@ import java.security.SecureRandom
  * - Never fabricates mock/demo data or silently falls back to DemoSocial on error.
  * - Never stores or transmits behavioral strain, selected apps, or raw screen time.
  */
+interface ObservableConsentGateway : ConsentGateway {
+    fun observeInvitation(code: String): Flow<InvitationState?>
+    suspend fun cancelInvitation(code: String, profile: Profile): InvitationState
+}
+
 class FirebaseSocialGateway(
     private val backend: SocialBackend,
     private val random: SecureRandom = SecureRandom(),
     private val inviteTtlSeconds: Int = SocialConstants.INVITE_TTL_SECONDS,
     private val clock: () -> Long = System::currentTimeMillis
-) : ConsentGateway {
+) : ObservableConsentGateway {
 
     init {
         require(inviteTtlSeconds in SocialConstants.MIN_INVITE_TTL_SECONDS..SocialConstants.MAX_INVITE_TTL_SECONDS) {
@@ -167,7 +172,7 @@ class FirebaseSocialGateway(
         )
     }
 
-    fun observeInvitation(code: String): Flow<InvitationState?> {
+    override fun observeInvitation(code: String): Flow<InvitationState?> {
         val normalizedCode = ClipQrCodec.parseCode(code)
         return backend.observeInvitation(normalizedCode).map { it?.toInvitationState() }
     }
@@ -177,7 +182,7 @@ class FirebaseSocialGateway(
         return backend.getInvitation(normalizedCode)?.toInvitationState()
     }
 
-    suspend fun cancelInvitation(code: String, profile: Profile): InvitationState {
+    override suspend fun cancelInvitation(code: String, profile: Profile): InvitationState {
         val uid = requireAuthenticatedUid(profile)
         val normalizedCode = ClipQrCodec.parseCode(code)
         return backend.cancelInvitation(normalizedCode, uid).toInvitationState()

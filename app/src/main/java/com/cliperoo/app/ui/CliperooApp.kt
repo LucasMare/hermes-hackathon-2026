@@ -34,6 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.cliperoo.app.core.AppController
 import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.Paper
@@ -68,6 +71,11 @@ private enum class CliperooTab(val label: String) {
 fun CliperooApp(controller: AppController, openHome: Int = 0) {
     val state by controller.state.collectAsStateWithLifecycle()
     val socialStatus by controller.session.state.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, controller, socialStatus.code) {
+        val active = socialStatus.code ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { controller.session.observe(active) }
+    }
     val scope = rememberCoroutineScope()
     val isLiveSocial = controller.social.mode == Mode.LIVE
 

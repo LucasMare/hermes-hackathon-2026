@@ -509,36 +509,30 @@ private fun LiveClipSection(
             onCreate = {
                 copiedNotice = false
                 showSwitchInvite = false
-                scope.launch {
-                    controller.session.create()
-                    val current = controller.session.state.value
-                    if (current.code != null && current.error == null) {
-                        controller.session.refreshPreview()
-                    }
-                }
+                scope.launch { controller.session.create() }
             },
             onJoin = {
-                val trimmed = inviteCodeInput.trim()
-                if (trimmed.isNotEmpty()) {
-                    copiedNotice = false
-                    showSwitchInvite = false
-                    scope.launch {
-                        controller.session.join(trimmed)
-                        val current = controller.session.state.value
-                        if (current.code != null && current.error == null) {
-                            controller.session.refreshPreview()
-                        }
-                    }
-                }
+                copiedNotice = false
+                showSwitchInvite = false
+                scope.launch { controller.session.join(inviteCodeInput.trim()) }
             }
         )
     }
 
     if (activeCode != null && !showSwitchInvite) {
+        if (socialStatus.syncing) Text("Waiting for the server. Reconnecting automatically…")
+        if (socialStatus.completed) {
+            Text("CLIP complete. Both Papers are saved.", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = onOpenArchive) { Text("Open Archive") }
+            TextButton(onClick = { showSwitchInvite = true }) { Text("New CLIP") }
+            return
+        }
+        TextButton(onClick = { scope.launch { controller.session.cancel() } },
+            enabled = !socialStatus.loading && !socialStatus.syncing) { Text("Cancel invitation") }
         LiveActiveInvitationPanel(
             code = activeCode,
             preview = socialStatus.preview,
-            loading = socialStatus.loading,
+            loading = socialStatus.loading || socialStatus.syncing,
             copiedNotice = copiedNotice,
             onCopyCode = {
                 clipboard.setText(AnnotatedString(activeCode))
@@ -547,27 +541,8 @@ private fun LiveClipSection(
             onRefreshPreview = {
                 scope.launch { controller.session.refreshPreview() }
             },
-            onConfirm = { shown ->
-                scope.launch {
-                    controller.session.confirm(shown)
-                    if (controller.session.state.value.error == null) {
-                        controller.session.refreshPreview()
-                        if (controller.session.state.value.error == null) {
-                            controller.session.refreshArchive()
-                        }
-                    }
-                }
-            },
-            onRefreshStatusAndArchive = {
-                scope.launch {
-                    controller.session.refreshPreview()
-                    if (controller.session.state.value.error == null) {
-                        controller.session.refreshArchive()
-                    }
-                }
-            },
+            onConfirm = { shown -> scope.launch { controller.session.confirm(shown) } },
             onSwitchInvite = { showSwitchInvite = true },
-            onOpenArchive = onOpenArchive
         )
     }
 }
@@ -664,9 +639,8 @@ private fun LiveActiveInvitationPanel(
     onCopyCode: () -> Unit,
     onRefreshPreview: () -> Unit,
     onConfirm: (ConsentPreview) -> Unit,
-    onRefreshStatusAndArchive: () -> Unit,
     onSwitchInvite: () -> Unit,
-    onOpenArchive: () -> Unit
+
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -724,7 +698,7 @@ private fun LiveActiveInvitationPanel(
             }
             if (preview == null) {
                 Text(
-                    text = "Refresh preview to inspect both frozen papers and invitation expiry.",
+                    text = "Connecting to the invitation…",
                     style = MaterialTheme.typography.bodySmall,
                     color = CliperooColors.MutedInk
                 )
@@ -844,54 +818,8 @@ private fun LiveActiveInvitationPanel(
                     }
                 }
 
-                if (preview.ownConfirmed && preview.otherConfirmed) {
-                    Text(
-                        text = "Both participants confirmed. Refresh Archive to view the completed memory.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = CliperooColors.SageDeep
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onRefreshStatusAndArchive,
-                            enabled = !loading,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                        ) {
-                            Text("Refresh Archive", color = CliperooColors.ForestInk)
-                        }
-                        Button(
-                            onClick = onOpenArchive,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary)
-                        ) {
-                            Text("Open Archive")
-                        }
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = if (preview.ownConfirmed) onRefreshStatusAndArchive else onRefreshPreview,
-                        enabled = !loading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                    ) {
-                        Text(
-                            text = if (preview.ownConfirmed) "Refresh status & Archive" else "Refresh preview",
-                            color = CliperooColors.ForestInk
-                        )
-                    }
-                }
+                if (preview.ownConfirmed) Text("Your consent is saved. Waiting for your friend…")
+                TextButton(onClick = onRefreshPreview, enabled = !loading) { Text("Check again") }
             }
         }
     }
