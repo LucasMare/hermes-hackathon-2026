@@ -7,13 +7,21 @@ import com.cliperoo.app.data.LocalJsonStore
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
-internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean) {
+data class AlertOptions(
+    val enabled: Boolean,
+    val quietNights: Boolean,
+    val intentionality: Boolean = true,
+    val wellbeing: Boolean = true,
+    val companion: Boolean = true,
+) {
     fun permits(live: Boolean, granted: Boolean, hour: Int) =
         live && enabled && granted && !(quietNights && (hour >= 22 || hour < 8))
 
     fun save(context: Context) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
-            .putBoolean("enabled", enabled).putBoolean("quiet", quietNights).apply()
+            .putBoolean("enabled", enabled).putBoolean("quiet", quietNights)
+            .putBoolean("intention", intentionality).putBoolean("wellbeing", wellbeing)
+            .putBoolean("companion", companion).apply()
         schedule(context)
     }
 
@@ -43,7 +51,9 @@ internal data class AlertOptions(val enabled: Boolean, val quietNights: Boolean)
         internal const val WORK = "cliperoo.contextual"
         fun read(context: Context): AlertOptions {
             val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-            return AlertOptions(prefs.getBoolean("enabled", false), prefs.getBoolean("quiet", true))
+            return AlertOptions(prefs.getBoolean("enabled", false), prefs.getBoolean("quiet", true),
+                prefs.getBoolean("intention", true), prefs.getBoolean("wellbeing", true),
+                prefs.getBoolean("companion", !prefs.contains("enabled")))
         }
     }
 }
@@ -55,7 +65,10 @@ class ClipperWorker(context: Context, params: WorkerParameters) : Worker(context
                 AndroidUsageAccessChecker(context).isNotificationPermissionGranted(), LocalTime.now().hour)
             || visible || isStopped) return Result.success()
         val apps = LocalJsonStore(context).load().selectedApps
-        if (apps.isNotEmpty()) AndroidWellbeingGateway(context).evaluateFromBackground(apps)
+        if (apps.isNotEmpty()) {
+            val evaluated = AndroidWellbeingGateway(context).evaluateFromBackground(apps)
+            if (!HabitMonitorService.running) HabitMonitorService.lastEvaluation = evaluated
+        }
         return Result.success()
     }
 

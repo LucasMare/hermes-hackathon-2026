@@ -123,8 +123,25 @@ private fun NotificationTools(controller: AppController) {
     Text("Strain change · ${job?.strainDelta ?: 0.0}")
     Text("Last monitoring error · ${HabitMonitorService.lastError ?: "none"}")
     Text("Response · ${response ?: "none"}")
-    Text("Global cooldown timestamp · ${checkpoint?.lastNotifiedAtMs ?: "none"}")
-    checkpoint?.lastNotifiedByPackage?.forEach { (app, time) -> Text("$app cooldown timestamp · $time") }
+    val now = System.currentTimeMillis()
+    val zone = java.time.ZoneId.systemDefault()
+    val saved = checkpoint
+    val policyState = NotificationResponses.enrich(context, AlertContext(
+        BehavioralSnapshot(WellbeingState(), MonitoringAvailability.ACTIVE), now, zone))
+    Text("Response pause until · ${policyState.cooldownUntil.takeIf { it > now }?.let(java.time.Instant::ofEpochMilli) ?: "none"}")
+    policyState.appQuestionUntil.forEach { (app, until) ->
+        Text("$app · response pause until ${java.time.Instant.ofEpochMilli(until)}")
+    }
+    if (saved != null) {
+        val today = ClipperNotificationPolicy.deliveriesToday(saved, now, zone)
+        Text("Delivered today · ${today.size}/5 · companion ${today.count { it.category == AlertCategory.COMPANION }}/2")
+        val cooldowns = saved.alertDeliveries.filter { it.at > saved.alertCooldownResetAt }
+        fun time(ms: Long?) = ms?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: "none"
+        Text("Contextual cooldown until · ${time(cooldowns.lastOrNull { it.category != AlertCategory.COMPANION }?.at?.plus(30 * 60_000L))}")
+        Text("Companion cooldown until · ${time(cooldowns.lastOrNull { it.category == AlertCategory.COMPANION }?.at?.plus(6 * 60 * 60_000L))}")
+        cooldowns.filter { it.category == AlertCategory.INTENTION && it.app != null }.groupBy { it.app }
+            .forEach { (app, alerts) -> Text("$app · question cooldown until ${time(alerts.last().at + 60 * 60_000L)}") }
+    }
     Text("Foreground session · ${checkpoint?.activeSessionPackage ?: "none"}")
     Text("WorkManager · $worker")
     TextButton(onClick = {
@@ -140,12 +157,9 @@ private fun NotificationTools(controller: AppController) {
     TextButton(onClick = {
         scope.launch {
             val state = controller.state.value
-            val evaluated = gateway?.refreshAsync(state.selectedApps, state.wellbeing)
-            val saved = withContext(Dispatchers.IO) { gateway?.checkpoint() }
-            feedback = if (saved == null || evaluated == null) "LIVE wellbeing is required"
-            else ClipperNotificationPolicy().suppression(evaluated, saved.lastNotifiedMood,
-                saved.lastNotifiedAtMs, System.currentTimeMillis(), false,
-                saved.lastNotifiedByPackage[saved.activeSessionPackage ?: saved.lastSelectedPackage]) ?: "Eligible under policy. No test alert posted."
+            val evaluated = gateway?.inspectAlertDecision(state.selectedApps, state.wellbeing)
+            checkpoint = withContext(Dispatchers.IO) { gateway?.checkpoint() }
+            feedback = evaluated?.intervention ?: "LIVE wellbeing is required"
         }
     }) { Text("Evaluate notification policy now") }
     TextButton(onClick = {
@@ -163,10 +177,20 @@ private fun NotificationTools(controller: AppController) {
         response = null
         feedback = "Default notification preferences restored"
     }) { Text("Restore notification defaults") }
-    ClipperMood.entries.forEach { mood ->
-        TextButton(onClick = { feedback = if (notifier.testQuestion(mood)) "Posted. Answer from Android’s notification shade." else "Android blocked posting" }) {
-            Text("Test question · ${mood.name.lowercase()}")
-        }
+    mapOf(
+        "Send intention question" to Dialogue.INTENTION,
+        "Send restless notification" to Dialogue.RESTLESS,
+        "Send frustrated notification" to Dialogue.FRUSTRATED,
+        "Send exhausted notification" to Dialogue.EXHAUSTED,
+        "Send positive notification" to Dialogue.POSITIVE,
+        "Send random casual message" to Dialogue.CASUAL,
+        "Send recovery notification" to Dialogue.RECOVERY,
+        "Send completed CLIP message" to Dialogue.CLIP,
+    ).forEach { (label, topic) ->
+        TextButton(onClick = {
+            feedback = if (notifier.testDialogue(topic)) "Test posted. Expand the question in Android’s shade to try its three responses."
+            else "Android blocked posting"
+        }) { Text(label) }
     }
     Text("Channel enabled · ${notifier.channelEnabled()}")
     Text("App permission · ${AndroidUsageAccessChecker(context).isNotificationPermissionGranted()}")
@@ -174,7 +198,14 @@ private fun NotificationTools(controller: AppController) {
         Text("Developer • Test notification")
     }
     TextButton(enabled = gateway != null, onClick = {
-        scope.launch { withContext(Dispatchers.IO) { gateway?.resetCooldown() }; feedback = "Local cooldown cleared" }
+        scope.launch { checkpoint = withContext(Dispatchers.IO) { gateway?.resetCooldown(); gateway?.checkpoint() }; feedback = "Local cooldown cleared" }
     }) { Text("Reset notification cooldown") }
+    TextButton(enabled = gateway != null, onClick = {
+        scope.launch { checkpoint = withContext(Dispatchers.IO) { gateway?.resetAlertBudget(); gateway?.checkpoint() } }
+    }) { Text("Reset daily notification budget") }
+    TextButton(enabled = gateway != null, onClick = {
+        scope.launch { checkpoint = withContext(Dispatchers.IO) { gateway?.resetFirstQuestion(); gateway?.checkpoint() } }
+    }) { Text("Re-arm first-opening question for the next new session") }
+    SyntheticAlertControls(controller.state.collectAsStateWithLifecycle().value.selectedApps)
     Text(feedback)
 }

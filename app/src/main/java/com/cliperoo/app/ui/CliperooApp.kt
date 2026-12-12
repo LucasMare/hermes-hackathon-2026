@@ -77,6 +77,12 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
     val isLiveSocial = controller.social.mode == Mode.LIVE
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val completedClip = if (isLiveSocial && socialStatus.completed) {
+        state.archive.firstOrNull { it.id == socialStatus.code }
+    } else null
+    LaunchedEffect(completedClip?.id) {
+        completedClip?.let { com.cliperoo.app.wellbeing.NotificationResponses.noteRealClip(context, it.createdAt) }
+    }
     val settings = remember { context.getSharedPreferences("cliperoo_ui", android.content.Context.MODE_PRIVATE) }
     val welcomeKey = "privacy_explained_v2"
     var showOnboarding by rememberSaveable {

@@ -144,6 +144,30 @@ class WellbeingCoordinatorTest {
         assertEquals(0, recovered.wellbeing.strain)
     }
 
+    @Test fun firstActualOpeningNotifiesBeforeMoodChangesAndSurvivesCoordinatorRestart() {
+        val store = InMemoryCheckpointStore()
+        val access = FakeUsageAccessChecker()
+        val source = FakeUsageEventSource()
+        val clock = FakeClockProvider(t0)
+        val notifier = RecordingNotifier()
+        fun coordinator() = WellbeingCoordinator(access, source, store, clock, notifier = notifier)
+        coordinator().evaluateBlocking(selected, WellbeingState())
+        source.events = listOf(UsageEventRecord(selected.single(), "Main", t0 + 1_000,
+            UsageTransitionType.FOREGROUND_RESUMED))
+        clock.nowMs += 5_000
+        clock.elapsedMs += 5_000
+        val opened = coordinator().evaluateBlocking(selected, WellbeingState(), false, true)
+        assertEquals(ClipperMood.HAPPY, opened.wellbeing.mood)
+        assertEquals(AlertCategory.INTENTION, notifier.sent.single().category)
+        val persisted = CheckpointJson.decode(CheckpointJson.encode(store.load()))
+        assertTrue(persisted.firstQuestionDelivered)
+        store.save(persisted)
+        clock.nowMs += 5_000
+        clock.elapsedMs += 5_000
+        coordinator().evaluateBlocking(selected, opened.wellbeing, false, true)
+        assertEquals(1, notifier.sent.size)
+    }
+
     @Test
     fun backgroundEvaluationSendsRateLimitedNotificationsAcrossMoodEscalation() {
         val store = InMemoryCheckpointStore()
@@ -174,7 +198,7 @@ class WellbeingCoordinatorTest {
         assertEquals(1, notifier.sent.size)
         assertEquals(ClipperMood.RESTLESS, notifier.sent[0].mood)
 
-        // Escalates to EXHAUSTED only 25 min later -> blocked by 2h notification cooldown.
+        // Escalates to EXHAUSTED only 25 min later -> blocked by 30 min contextual cooldown.
         source.events = source.events + listOf(
             UsageEventRecord("com.instagram.android", "Main", clock.nowMs, UsageTransitionType.FOREGROUND_RESUMED),
             UsageEventRecord("com.instagram.android", "Main", clock.nowMs + 25 * 60_000L, UsageTransitionType.FOREGROUND_PAUSED),

@@ -99,7 +99,19 @@ internal object CheckpointJson {
             val byPackage = cooldowns.keys().asSequence().associateWith { cooldowns.getLong(it) }
             val parsedMood = ClipperMood.entries.firstOrNull { it.name == moodName }
 
+            val alerts = o.optJSONArray("alerts") ?: JSONArray()
             BehavioralCheckpoint(
+                alertDeliveries = (0 until alerts.length()).mapNotNull { index ->
+                    runCatching {
+                        val item = alerts.getJSONObject(index)
+                        AlertDelivery(item.getLong("at"), AlertCategory.valueOf(item.getString("category")),
+                            item.optNullableString("app"), item.getString("opportunity"), item.getString("line"))
+                    }.getOrNull()
+                }.takeLast(32),
+                firstQuestionDelivered = o.optBoolean("firstQuestionDelivered"),
+                alertEpisode = o.optLong("alertEpisode"),
+                alertBudgetResetAt = o.optLong("alertBudgetResetAt"),
+                alertCooldownResetAt = o.optLong("alertCooldownResetAt"),
                 manualTestStrain = o.optNullableInt("manualTestStrain")?.coerceIn(0, 100),
                 rawStrain = o.optDouble("rawStrain", 0.0).coerceIn(0.0, 100.0),
                 lastProcessedAtMs = o.optNullableLong("lastProcessedAtMs"),
@@ -130,6 +142,14 @@ internal object CheckpointJson {
             checkpoint.lastOpeningByPackageMs.forEach { (pkg, ts) -> put(pkg, ts) }
         }
         val o = JSONObject()
+            .put("alerts", JSONArray(checkpoint.alertDeliveries.map { item ->
+                JSONObject().put("at", item.at).put("category", item.category.name)
+                    .put("app", item.app ?: JSONObject.NULL).put("opportunity", item.opportunity).put("line", item.lineId)
+            }))
+            .put("firstQuestionDelivered", checkpoint.firstQuestionDelivered)
+            .put("alertEpisode", checkpoint.alertEpisode)
+            .put("alertBudgetResetAt", checkpoint.alertBudgetResetAt)
+            .put("alertCooldownResetAt", checkpoint.alertCooldownResetAt)
             .put("manualTestStrain", checkpoint.manualTestStrain ?: JSONObject.NULL)
             .put("rawStrain", checkpoint.rawStrain.coerceIn(0.0, 100.0))
             .put("lastProcessedAtMs", checkpoint.lastProcessedAtMs ?: JSONObject.NULL)

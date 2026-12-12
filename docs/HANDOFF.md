@@ -128,3 +128,37 @@ Development continues on `feat/cliperoo-v3`, based on the published product-poli
 - Configured LIVE debug APK is `app/build/outputs/apk/debug/app-debug.apk` under the repository root. SHA-256 `b6afe9cf74ff15ca60fa615ce516bbe581a439a7a6926b1e4f808c4664fa9f93`.
 - Device acceptance remains open. ADB listed no phones during V3 checks. Test Android account UI against the isolated backend, real NFC and BLE on two phones, and Android foreground behavior and event delivery. The current backend can validate token possession and mutual consent. It cannot certify radio proximity or reject a custom relay. Follow [V3 testing](V3_TESTING.md).
 - Production Firestore rules and authentication configuration were left untouched. Production exchanges remain blocked by its deployed rules. Enable Email/Password only through the project owner. The pre-existing untracked lockfile was preserved.
+
+## V3.1 · Expressive Clipper notifications
+
+This update starts from V3 commit `7267023` on `feat/cliperoo-v3`. The current Android LIVE debug APK is `app/build/outputs/apk/debug/app-debug.apk` under the repository root.
+
+### Delivery policy
+
+- **Intentionality** uses reconstructed Android foreground sessions. It can ask during the first eligible opening at any strain. Subsequent openings qualify within 45 seconds if it is the third distinct same-app opening in five minutes, a return 10–120 seconds after leaving that app, or a return after at least 30 minutes. Openings less than 10 seconds apart are deduplicated.
+- **Wellbeing** can send a gentle note at five minutes and a stronger note at ten minutes of an uninterrupted selected-app session. Evaluations use the five-to-ten and ten-to-fifteen-minute windows, with one timed note per session. A recent selected-app visit and rising strain also allow a Restless, Frustrated or Exhausted escalation. The Paper algorithm is unchanged.
+- **Companion** covers morning greetings, positive observations, recovery, humor, reflection, evenings and a recently completed LIVE CLIP. It uses recent non-selected app foreground activity or screen activation within two minutes, an interactive unlocked screen, and no selected-app visit within five minutes. Positive observations require an observed 30-minute gap. Recovery uses a measured decrease, and real completed CLIPs have a one-hour opportunity. Companion messages are silent and avoid repeating a topic on the same day. Every third day of the year is silent for companion messages.
+- **Shared scheduling** allows five unsolicited notifications per local day. Companion delivery can use at most two of the first three daily slots, preserves the last two for contextual alerts, and is spaced at least six hours apart. Contextual alerts have a 30-minute shared gap. Companion messages also wait 30 minutes after any delivery. A silent companion note does not restart the contextual gap. Questions for the same app wait 60 minutes. The last 32 deliveries preserve budget, deduplication and recent dialogue through restart. Dialogue selection excludes the last eight lines where alternatives exist. Quiet hours respect the existing 22:00–08:00 preference. All unsolicited delivery is suppressed while Cliperoo is visible.
+- **Responses** use immutable, one-shot Android actions with a per-notification token and a ten-minute expiry. Something specific pauses questions about that app for 60 minutes. Taking a break and No idea pause unsolicited alerts for 30 minutes. Replies replace the card silently, expire after two minutes and do not spend a daily slot. Actions and usage data stay local.
+- **Migration** preserves the master switch and quiet-hours setting. Intentionality and wellbeing are enabled by default when the master switch is on. Casual messages default off for existing installs with saved preferences and on for fresh installs after consent.
+
+The opted-in foreground service still checks openings roughly every five seconds and reconciles every 15 seconds while interactive. WorkManager retains its 15-minute periodic request. Delivery depends on Android usage event timing, permissions, channel and OEM scheduling. The thresholds are product defaults, not user-configured limits or scientific cutoffs.
+
+### Test on a phone
+
+1. Install in place with `adb install -r app/build/outputs/apk/debug/app-debug.apk`. Complete onboarding, grant Usage Access and notifications, select an app, enable Intentionality questions and start faster habit checks.
+2. In Settings → Developer tools → Notifications reset the cooldowns and daily budget, then re-arm the first-opening question. Open a freshly started session of the selected app with Cliperoo in the background. Expand the notification and answer from Android’s shade. A silent reply replaces the question. Use **Send intention question** again for each remaining response.
+3. Use the Restless, Frustrated, Exhausted, Positive, Casual and Recovery buttons to verify Android rendering. Manual tests use a separate notification ID and do not affect real cooldowns or budgets. Use the synthetic five-minute, ten-minute, repeat-openings and recovery scenarios to inspect policy outcomes without posting or altering Android history. Developer Tools also exposes live decisions, the last response, category cooldowns and a timed quiet-hours bypass.
+4. For an automatic wellbeing timing check, disable intention questions, open a fresh selected-app session and observe the five-minute note. Use the synthetic ten-minute scenario to check stronger wording without waiting for a second notification in that same session. For an automatic companion check, enable casual messages and test outside selected apps while using the phone.
+
+### Scope
+
+Changed files are in the wellbeing notification policy, local checkpoint and response storage, Android service/worker integration, alert Settings, debug notification console and tests. The app shell records only the timestamp of an already-confirmed LIVE CLIP for companion dialogue. No Firebase, proximity, Archive, Paper rendering, sticker, or historical snapshot implementation changed.
+
+### Verification
+
+- LIVE/LIVE `assembleDebug testDebugUnitTest` passed, with 74 unit tests and zero failures or skips.
+- Android 14 Robolectric smoke passed in both hybrid and unconfigured LIVE builds. The native notification test pressed all three choices, checked that the reply card was silent and action-free, and replayed a second action from the original card to confirm it was ignored. The Android same-ID update behavior is documented in [Android notification updates](https://developer.android.com/develop/ui/compose/notifications/create-notification#Updating).
+- Release assembly and Android lint passed in an isolated JDK 17 build. Lint reported zero errors and nine warnings. The release DEX does not contain the new Developer Tools controls.
+- No physical handset appeared in `adb devices -l`. Timing and actual system-shade appearance still need handset acceptance.
+- The debug APK signature verified. SHA-256 `ab21023d084b32836c7fdcd1f3162dac06d758e163a01a66cad9327faa167d3b`.

@@ -47,8 +47,18 @@ internal fun ClipperAlertSettings(live: Boolean) {
                 })
             }
             if (options.enabled) {
-                Text("With Usage Access, Clipper can suggest a break after repeated or extended use. Android may delay these checks.",
-                    style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Intentionality questions", Modifier.weight(1f))
+                    Switch(options.intentionality, { update(options.copy(intentionality = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Wellbeing reminders", Modifier.weight(1f))
+                    Switch(options.wellbeing, { update(options.copy(wellbeing = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Casual Clipper messages", Modifier.weight(1f))
+                    Switch(options.companion, { update(options.copy(companion = it)) })
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Quiet from 22:00 to 08:00", Modifier.weight(1f))
                     Switch(options.quietNights, { update(options.copy(quietNights = it)) })

@@ -63,7 +63,7 @@ class HabitMonitorService : Service() {
                     }.maxByOrNull { it.timestampMs }
                     lastError = if (events.queryFailed) "Android usage event query failed" else null
                     opening?.let { cursor = it.timestampMs; lastOpening = it.timestampMs }
-                    if (apps.isNotEmpty() && (opening != null || now - lastSample >= 60_000)) {
+                    if (apps.isNotEmpty() && (opening != null || now - lastSample >= 15_000)) {
                         lastEvaluation = gateway.evaluateFromBackground(apps)
                         lastSample = now
                     }

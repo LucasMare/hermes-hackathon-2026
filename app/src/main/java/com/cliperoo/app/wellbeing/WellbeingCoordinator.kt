@@ -47,7 +47,7 @@ class AndroidSystemClockProvider(
  * Coordinates permission checking, local checkpoint persistence, deterministic strain
  * evaluation, and optional rate-limited notifications without Android UI dependencies.
  */
-class WellbeingCoordinator(
+class WellbeingCoordinator internal constructor(
     private val usageAccessChecker: UsageAccessChecker,
     private val eventSource: UsageEventSource,
     private val checkpointStore: CheckpointStore,
@@ -56,6 +56,10 @@ class WellbeingCoordinator(
     private val notificationPolicy: ClipperNotificationPolicy = ClipperNotificationPolicy(),
     private val notifier: ClipperNotifier = NoOpClipperNotifier,
     private val allowManualTest: Boolean = false,
+    private val notificationOptions: () -> AlertOptions = { AlertOptions(true, false) },
+    private val alertContext: (AlertContext) -> AlertContext = { it },
+    private val interactive: () -> Boolean = { true },
+    private val ownPackage: String? = null,
 ) {
     private companion object { val stateLock = Any() }
     private val mutableSnapshot = MutableStateFlow(
@@ -76,6 +80,7 @@ class WellbeingCoordinator(
         previous: WellbeingState,
         isAppInForeground: Boolean = true,
         notifyIfEligible: Boolean = false,
+        previewAlerts: Boolean = false,
     ): BehavioralSnapshot = synchronized(stateLock) {
         val nowMs = clockProvider.currentTimeMillis()
         val stored = checkpointStore.load()
@@ -120,6 +125,7 @@ class WellbeingCoordinator(
             UsageAccessStatus.GRANTED -> Unit
         }
 
+        var observed = emptyList<UsageEventRecord>()
         val outcome = engine.evaluate(
             selectedApps = selectedApps,
             previousState = previous,
@@ -134,50 +140,43 @@ class WellbeingCoordinator(
                 startMs = queryStart,
                 endMs = nowMs,
                 sanityLookbackStartMs = sanityStartMs,
-            )
+            ).also { if (!it.queryFailed) observed = it.events }
         }
 
-        var nextCheckpoint = outcome.nextCheckpoint
-        var intervention = if (notifyIfEligible) "Suppressed: no new deterioration" else "Foreground evaluation only"
-        if (notifyIfEligible && outcome.snapshot.availability == MonitoringAvailability.ACTIVE &&
-            outcome.nextCheckpoint.rawStrain > stored.rawStrain) {
-            val selectedApp = (nextCheckpoint.activeSessionPackage ?: nextCheckpoint.lastSelectedPackage)
-                ?.takeIf { it in selectedApps }
-            val lastAppAlert = stored.lastNotifiedByPackage[selectedApp]
-            val message = notificationPolicy.evaluate(
-                snapshot = outcome.snapshot,
-                previousNotifiedMood = stored.lastNotifiedMood,
-                lastNotifiedAtMs = stored.lastNotifiedAtMs,
-                nowMs = nowMs,
-                isAppInForeground = isAppInForeground,
-                lastAppNotifiedAtMs = lastAppAlert,
-            )
-            val sent = if (message != null) notifier.notify(message) else false
-            intervention = when {
-                sent -> "Sent"
-                message != null -> "Suppressed by notification preferences, permission, channel or snooze"
-                else -> notificationPolicy.suppression(outcome.snapshot, stored.lastNotifiedMood,
-                    stored.lastNotifiedAtMs, nowMs, isAppInForeground, lastAppAlert).orEmpty()
+        val mood = outcome.snapshot.wellbeing.mood
+        var nextCheckpoint = outcome.nextCheckpoint.copy(
+            alertDeliveries = stored.alertDeliveries,
+            firstQuestionDelivered = stored.firstQuestionDelivered,
+            alertEpisode = stored.alertEpisode,
+            alertBudgetResetAt = stored.alertBudgetResetAt,
+            alertCooldownResetAt = stored.alertCooldownResetAt,
+            lastNotifiedAtMs = stored.lastNotifiedAtMs,
+            lastNotifiedMood = stored.lastNotifiedMood
+        )
+        if (outcome.snapshot.availability == MonitoringAvailability.ACTIVE &&
+            mood == ClipperMood.HAPPY && stored.lastNotifiedMood != null) {
+            nextCheckpoint = nextCheckpoint.copy(lastNotifiedMood = null, alertEpisode = nowMs)
+        }
+        var intervention = "Foreground evaluation only"
+        if (notifyIfEligible || previewAlerts) {
+            val evidence = alertEvidence(observed, selectedApps, stored, outcome, nowMs, clockProvider.zoneId(),
+                interactive(), ownPackage)
+            val decision = notificationPolicy.evaluate(
+                alertContext(evidence.copy(foreground = isAppInForeground)), nextCheckpoint, notificationOptions())
+            val message = decision.message
+            intervention = decision.reason
+            if (message != null && previewAlerts) intervention = "Eligible · ${message.category.name.lowercase()} · ${decision.reason}"
+            else if (message != null) {
+                if (notifier.notify(message)) {
+                    intervention = "Sent ${message.category.name.lowercase()} · ${decision.reason}"
+                    val delivery = AlertDelivery(nowMs, message.category, message.app, message.opportunity, message.lineId)
+                    nextCheckpoint = nextCheckpoint.copy(
+                        alertDeliveries = (stored.alertDeliveries + delivery).takeLast(32),
+                        firstQuestionDelivered = stored.firstQuestionDelivered || message.category == AlertCategory.INTENTION,
+                        lastNotifiedMood = if (message.opportunity.startsWith("mood:")) mood else nextCheckpoint.lastNotifiedMood
+                    )
+                } else intervention = "Android notification unavailable, or delivery conditions changed"
             }
-            val nextMood = notificationPolicy.nextTrackedNotifiedMood(
-                currentMood = outcome.snapshot.wellbeing.mood,
-                previousNotifiedMood = stored.lastNotifiedMood,
-                didSend = sent,
-                sentMood = message?.mood,
-            )
-            nextCheckpoint = nextCheckpoint.copy(
-                lastNotifiedAtMs = if (sent) nowMs else stored.lastNotifiedAtMs,
-                lastNotifiedMood = nextMood,
-                lastNotifiedByPackage = if (sent && selectedApp != null) {
-                    stored.lastNotifiedByPackage.filterValues { nowMs - it < ClipperNotificationPolicy.APP_COOLDOWN_MS } +
-                        (selectedApp to nowMs)
-                } else stored.lastNotifiedByPackage,
-            )
-        } else if (outcome.snapshot.availability == MonitoringAvailability.ACTIVE &&
-            outcome.snapshot.wellbeing.mood == ClipperMood.HAPPY &&
-            stored.lastNotifiedMood != null
-        ) {
-            nextCheckpoint = nextCheckpoint.copy(lastNotifiedMood = null)
         }
 
         checkpointStore.save(nextCheckpoint)

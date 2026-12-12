@@ -39,18 +39,27 @@ class GraphicsSmokeTest {
         assertNotNull(posted.contentIntent)
     }
 
-    @Test fun nativeNotificationResponseRecordsTestChoiceWithoutOpeningTheApp() {
+    @Test fun nativeIntentionActionsReplySilentlyAndRemainOutsideProductionBudget() {
         val sender = AndroidClipperNotifier(app)
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        assertTrue(sender.testQuestion(ClipperMood.RESTLESS))
         val manager = app.getSystemService(NotificationManager::class.java)
-        val posted = manager.activeNotifications.single().notification
-        assertEquals(2, posted.actions.size)
-        posted.actions[1].actionIntent.send()
-        shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertEquals("Not now (test)", com.cliperoo.app.wellbeing.NotificationResponses.last(app))
-        assertFalse(com.cliperoo.app.wellbeing.NotificationResponses.snoozed(app))
-        assertTrue(manager.activeNotifications.isEmpty())
+        val labels = listOf("Something specific", "Taking a break", "No idea")
+        labels.forEachIndexed { index, label ->
+            assertTrue(sender.testDialogue(com.cliperoo.app.wellbeing.Dialogue.INTENTION))
+            val posted = manager.activeNotifications.single().notification
+            assertEquals(labels, posted.actions.map { it.title.toString() })
+            posted.actions[index].actionIntent.send()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals("$label (test)", com.cliperoo.app.wellbeing.NotificationResponses.last(app))
+            assertFalse(com.cliperoo.app.wellbeing.NotificationResponses.snoozed(app))
+            val reply = manager.activeNotifications.single().notification
+            assertTrue(reply.actions.isNullOrEmpty())
+            assertTrue(reply.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            val another = (index + 1) % labels.size
+            posted.actions[another].actionIntent.send()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals("$label (test)", com.cliperoo.app.wellbeing.NotificationResponses.last(app))
+        }
     }
 
     @Test fun cropCompressionLibraryAndPeerRendering() {

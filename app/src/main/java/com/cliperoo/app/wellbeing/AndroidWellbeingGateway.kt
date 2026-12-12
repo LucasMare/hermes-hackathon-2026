@@ -44,6 +44,13 @@ class AndroidWellbeingGateway(
         notificationPolicy = ClipperNotificationPolicy(),
         notifier = notifier,
         allowManualTest = com.cliperoo.app.BuildConfig.DEBUG,
+        notificationOptions = { AlertOptions.effective(appContext) },
+        alertContext = { NotificationResponses.enrich(appContext, it) },
+        interactive = {
+            appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
+                appContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked != true
+        },
+        ownPackage = appContext.packageName,
     )
 
     private val syncExecutor by lazy {
@@ -140,8 +147,21 @@ class AndroidWellbeingGateway(
         it.copy(rawStrain = 0.0, manualTestStrain = it.manualTestStrain?.let { 0 })
     }
     internal fun resetCooldown() = coordinator.updateCheckpoint {
-        it.copy(lastNotifiedAtMs = null, lastNotifiedMood = null, lastNotifiedByPackage = emptyMap())
+        NotificationResponses.resetCooldowns(appContext)
+        it.copy(lastNotifiedAtMs = null, lastNotifiedMood = null, lastNotifiedByPackage = emptyMap(),
+            alertCooldownResetAt = System.currentTimeMillis())
     }
+    internal fun resetAlertBudget() = coordinator.updateCheckpoint {
+        it.copy(alertBudgetResetAt = System.currentTimeMillis())
+    }
+    internal fun resetFirstQuestion() = coordinator.updateCheckpoint {
+        it.copy(firstQuestionDelivered = false)
+    }
+
+    internal suspend fun inspectAlertDecision(apps: Set<String>, current: WellbeingState) =
+        withContext(ioDispatcher) {
+            coordinator.evaluateBlocking(apps, current, isAppInForeground = false, previewAlerts = true)
+        }
 
     fun resetBehavioralState() {
         coordinator.resetState()
