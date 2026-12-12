@@ -1,5 +1,5 @@
 # Architecture
-Single Android Gradle module; Kotlin 2.0.21, AGP 8.7.3, Gradle 8.9, JDK 17, compile/target 35, min 28. Deliberately pinned, not latest. Source root `app/src/main/java/com/cliperoo/app`.
+Single Android Gradle module; Kotlin 2.0.21, AGP 8.7.3, checked-in Gradle 9.6.0 wrapper, JVM target 17, compile/target 35, min 28. Deliberately pinned, not latest. Source root `app/src/main/java/com/cliperoo/app`.
 
 - `core/Models.kt`, `Contracts.kt`: shared immutable data shapes and gateway interfaces. Lead owns changes.
 - `core/AppController.kt`: single observable UI state, local edits, gateway orchestration. Lead owns; extend live operations with coroutine error/loading state and persistence. No cloud calls in composables.
