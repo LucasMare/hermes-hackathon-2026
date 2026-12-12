@@ -45,6 +45,22 @@ class SmokeTest {
         ui.waitForIdle()
     }
 
+    @Test fun fiveSettingsTitleTapsOpenDeveloperTools() {
+        click("Continue to My Paper")
+        click("Settings")
+        val title = ui.onNode(hasText("Settings") and hasClickAction())
+        repeat(4) { title.performClick() }
+        ui.onNodeWithText("Developer Tools").assertDoesNotExist()
+        title.performClick()
+        ui.onNodeWithText("Developer Tools").assertIsDisplayed()
+        if (!BuildConfig.DEBUG) {
+            ui.onNodeWithText("Proximity Diagnostics").assertIsDisplayed()
+            ui.onNodeWithText("Application Reset").assertDoesNotExist()
+        }
+        click("Back to Settings")
+        ui.onNodeWithText("Permissions & privacy").assertIsDisplayed()
+    }
+
     @Test fun startupKeepsTheSuppliedLogoUntilInitializationFinishes() {
         val scope = androidx.compose.runtime.mutableStateOf<com.cliperoo.app.ui.AppStartup>(
             com.cliperoo.app.ui.AppStartup.Loading)

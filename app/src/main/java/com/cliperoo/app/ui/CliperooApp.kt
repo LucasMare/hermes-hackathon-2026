@@ -280,7 +280,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Settings", style = MaterialTheme.typography.headlineSmall)
+                                SettingsTitle { requestTabChange(CliperooTab.DEVELOPER) }
                                 TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
                             }
 
