@@ -1,7 +1,232 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Safe starting point. Social agent replaces with tested participant-scoped rules.
-    match /{document=**} { allow read, write: if false; }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isValidStyle(style) {
+      return style in ['cream', 'sage', 'rose'];
+    }
+
+    function isValidStickerId(id) {
+      return id in ['moon', 'star', 'coffee', 'cat', 'music', 'flower', 'heart', 'book'];
+    }
+
+    function isValidPaper(paper) {
+      return paper is map
+        && paper.keys().hasOnly(['style', 'stickers'])
+        && paper.keys().hasAll(['style', 'stickers'])
+        && paper.style is string
+        && isValidStyle(paper.style)
+        && paper.stickers is list
+        && paper.stickers.size() <= 24;
+    }
+
+    function isValidSnapshot(snap, expectedUid) {
+      return snap is map
+        && snap.keys().hasOnly(['userId', 'name', 'signature', 'paper'])
+        && snap.keys().hasAll(['userId', 'name', 'signature', 'paper'])
+        && snap.userId == expectedUid
+        && snap.name is string
+        && snap.name.size() <= 40
+        && snap.signature is string
+        && isValidStickerId(snap.signature)
+        && isValidPaper(snap.paper);
+    }
+
+    function isNotExpired(inviteData) {
+      return inviteData.createdAt is timestamp
+        && inviteData.ttlSeconds is int
+        && inviteData.ttlSeconds >= 60
+        && inviteData.ttlSeconds <= 900
+        && request.time < inviteData.createdAt + duration.value(inviteData.ttlSeconds, 's');
+    }
+
+    function isValidUserCreate(d, uid) {
+      return d.keys().hasOnly(['uid', 'name', 'signature', 'paper', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['uid', 'name', 'signature', 'paper', 'createdAt', 'updatedAt'])
+        && d.uid == uid
+        && d.name is string
+        && d.name.size() <= 40
+        && d.signature is string
+        && isValidStickerId(d.signature)
+        && isValidPaper(d.paper)
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidUserUpdate(d, prev, uid) {
+      return d.keys().hasOnly(['uid', 'name', 'signature', 'paper', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['uid', 'name', 'signature', 'paper', 'createdAt', 'updatedAt'])
+        && d.uid == uid
+        && d.uid == prev.uid
+        && d.createdAt == prev.createdAt
+        && d.updatedAt == request.time
+        && d.name is string
+        && d.name.size() <= 40
+        && d.signature is string
+        && isValidStickerId(d.signature)
+        && isValidPaper(d.paper);
+    }
+
+    function isValidInviteCreate(invitationId, d) {
+      return invitationId.matches('^[A-HJ-KM-NP-Z2-9]{16}$')
+        && d.keys().hasOnly([
+          'code', 'creatorUid', 'joinerUid', 'participantUids', 'status',
+          'createdAt', 'ttlSeconds', 'creatorSnapshot', 'joinerSnapshot',
+          'creatorConfirmed', 'joinerConfirmed', 'completedAt'
+        ])
+        && d.keys().hasAll([
+          'code', 'creatorUid', 'joinerUid', 'participantUids', 'status',
+          'createdAt', 'ttlSeconds', 'creatorSnapshot', 'joinerSnapshot',
+          'creatorConfirmed', 'joinerConfirmed', 'completedAt'
+        ])
+        && d.code == invitationId
+        && d.creatorUid == request.auth.uid
+        && d.joinerUid == null
+        && d.participantUids == [request.auth.uid]
+        && d.status == 'OPEN'
+        && d.createdAt == request.time
+        && d.ttlSeconds is int
+        && d.ttlSeconds >= 60
+        && d.ttlSeconds <= 900
+        && isValidSnapshot(d.creatorSnapshot, request.auth.uid)
+        && d.joinerSnapshot == null
+        && d.creatorConfirmed == false
+        && d.joinerConfirmed == false
+        && d.completedAt == null;
+    }
+
+    function isValidInviteJoin() {
+      return resource.data.status == 'OPEN'
+        && isNotExpired(resource.data)
+        && request.auth.uid != resource.data.creatorUid
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['joinerUid', 'participantUids', 'joinerSnapshot', 'status'])
+        && request.resource.data.status == 'JOINED'
+        && request.resource.data.joinerUid == request.auth.uid
+        && request.resource.data.participantUids == [resource.data.creatorUid, request.auth.uid]
+        && isValidSnapshot(request.resource.data.joinerSnapshot, request.auth.uid);
+    }
+
+    function isValidInviteConfirmFirst() {
+      return resource.data.status == 'JOINED'
+        && isNotExpired(resource.data)
+        && (
+          (request.auth.uid == resource.data.creatorUid
+            && resource.data.creatorConfirmed == false
+            && resource.data.joinerConfirmed == false
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['creatorConfirmed'])
+            && request.resource.data.creatorConfirmed == true)
+          ||
+          (request.auth.uid == resource.data.joinerUid
+            && resource.data.joinerConfirmed == false
+            && resource.data.creatorConfirmed == false
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinerConfirmed'])
+            && request.resource.data.joinerConfirmed == true)
+        );
+    }
+
+    function isValidInviteConfirmComplete(invitationId) {
+      return resource.data.status == 'JOINED'
+        && isNotExpired(resource.data)
+        && (
+          (request.auth.uid == resource.data.creatorUid
+            && resource.data.creatorConfirmed == false
+            && resource.data.joinerConfirmed == true
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['creatorConfirmed', 'status', 'completedAt'])
+            && request.resource.data.creatorConfirmed == true)
+          ||
+          (request.auth.uid == resource.data.joinerUid
+            && resource.data.joinerConfirmed == false
+            && resource.data.creatorConfirmed == true
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['joinerConfirmed', 'status', 'completedAt'])
+            && request.resource.data.joinerConfirmed == true)
+        )
+        && request.resource.data.status == 'COMPLETED'
+        && request.resource.data.completedAt == request.time
+        && existsAfter(/databases/$(database)/documents/clipEvents/$(invitationId));
+    }
+
+    function isValidInviteCancel() {
+      return resource.data.status in ['OPEN', 'JOINED']
+        && request.auth.uid in resource.data.participantUids
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'CANCELLED';
+    }
+
+    function isValidClipEventCreate(eventId, d) {
+      let invitePath = /databases/$(database)/documents/clipInvitations/$(eventId);
+      return exists(invitePath)
+        && get(invitePath).data.status == 'JOINED'
+        && isNotExpired(get(invitePath).data)
+        && get(invitePath).data.creatorUid != get(invitePath).data.joinerUid
+        && request.auth.uid in get(invitePath).data.participantUids
+        && getAfter(invitePath).data.status == 'COMPLETED'
+        && getAfter(invitePath).data.creatorConfirmed == true
+        && getAfter(invitePath).data.joinerConfirmed == true
+        && getAfter(invitePath).data.completedAt == request.time
+        && d.keys().hasOnly([
+          'id', 'invitationId', 'participantUids', 'creatorSnapshot',
+          'joinerSnapshot', 'signatureIds', 'createdAt'
+        ])
+        && d.keys().hasAll([
+          'id', 'invitationId', 'participantUids', 'creatorSnapshot',
+          'joinerSnapshot', 'signatureIds', 'createdAt'
+        ])
+        && d.id == eventId
+        && d.invitationId == eventId
+        && d.participantUids == get(invitePath).data.participantUids
+        && d.creatorSnapshot == get(invitePath).data.creatorSnapshot
+        && d.joinerSnapshot == get(invitePath).data.joinerSnapshot
+        && d.signatureIds == [
+          get(invitePath).data.creatorSnapshot.signature,
+          get(invitePath).data.joinerSnapshot.signature
+        ]
+        && d.createdAt == request.time;
+    }
+
+    // Private per-account profile; no public profiles and no wellbeing/screen-time fields allowed.
+    match /users/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow create: if isSignedIn() && request.auth.uid == uid && isValidUserCreate(request.resource.data, uid);
+      allow update: if isSignedIn() && request.auth.uid == uid && isValidUserUpdate(request.resource.data, resource.data, uid);
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Short-lived non-enumerable Let's CLIP invitations.
+    match /clipInvitations/{invitationId} {
+      allow get: if isSignedIn() && (
+        (request.auth.uid in resource.data.participantUids) ||
+        (resource.data.status == 'OPEN' && isNotExpired(resource.data))
+      );
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+      allow create: if isSignedIn() && isValidInviteCreate(invitationId, request.resource.data);
+      allow update: if isSignedIn() && (
+        isValidInviteJoin() ||
+        isValidInviteConfirmFirst() ||
+        isValidInviteConfirmComplete(invitationId) ||
+        isValidInviteCancel()
+      );
+      allow delete: if isSignedIn()
+        && request.auth.uid == resource.data.creatorUid
+        && resource.data.status in ['OPEN', 'CANCELLED'];
+    }
+
+    // Immutable completed CLIP archive events, readable only by the two participants.
+    match /clipEvents/{eventId} {
+      allow get, list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+      allow create: if isSignedIn() && isValidClipEventCreate(eventId, request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Deny everything else by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }
