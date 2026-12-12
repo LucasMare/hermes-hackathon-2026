@@ -1,0 +1,148 @@
+package com.cliperoo.app.wellbeing
+
+import android.content.Context
+import com.cliperoo.app.core.ClipperMood
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Local persistence boundary for behavioral checkpoints and notification cooldown timestamps.
+ * Must never upload raw usage metrics or package lists externally.
+ */
+interface CheckpointStore {
+    fun load(): BehavioralCheckpoint
+    fun save(checkpoint: BehavioralCheckpoint)
+    fun clear()
+}
+
+/**
+ * In-memory checkpoint store for pure JVM unit tests.
+ */
+class InMemoryCheckpointStore(
+    initial: BehavioralCheckpoint = BehavioralCheckpoint(),
+) : CheckpointStore {
+    private var current: BehavioralCheckpoint = initial
+
+    @Synchronized
+    override fun load(): BehavioralCheckpoint = current
+
+    @Synchronized
+    override fun save(checkpoint: BehavioralCheckpoint) {
+        current = checkpoint
+    }
+
+    @Synchronized
+    override fun clear() {
+        current = BehavioralCheckpoint()
+    }
+}
+
+/**
+ * Private SharedPreferences JSON store (`cliperoo_wellbeing_v1`) for persisting checkpoints across
+ * app kills and device restarts.
+ */
+class SharedPreferencesCheckpointStore(
+    context: Context,
+) : CheckpointStore {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @Synchronized
+    override fun load(): BehavioralCheckpoint {
+        val raw = prefs.getString(KEY_CHECKPOINT, null) ?: return BehavioralCheckpoint()
+        return try {
+            val o = JSONObject(raw)
+            val openingsArray = o.optJSONArray("recentOpenings") ?: JSONArray()
+            val openings = buildList(openingsArray.length()) {
+                for (i in 0 until openingsArray.length()) {
+                    add(openingsArray.getLong(i))
+                }
+            }
+            val lastOpeningObj = o.optJSONObject("lastOpeningByPackage") ?: JSONObject()
+            val lastOpeningMap = buildMap {
+                val keys = lastOpeningObj.keys()
+                while (keys.hasNext()) {
+                    val pkg = keys.next()
+                    put(pkg, lastOpeningObj.getLong(pkg))
+                }
+            }
+            val trackedAppsArray = o.optJSONArray("trackedApps") ?: JSONArray()
+            val trackedApps = buildSet {
+                for (i in 0 until trackedAppsArray.length()) {
+                    add(trackedAppsArray.getString(i))
+                }
+            }
+            val moodName = o.optString("lastNotifiedMood", "")
+            val parsedMood = ClipperMood.entries.firstOrNull { it.name == moodName }
+
+            BehavioralCheckpoint(
+                rawStrain = o.optDouble("rawStrain", 0.0).coerceIn(0.0, 100.0),
+                lastProcessedAtMs = o.optNullableLong("lastProcessedAtMs"),
+                lastElapsedRealtimeMs = o.optNullableLong("lastElapsedRealtimeMs"),
+                lastBootCount = o.optNullableInt("lastBootCount"),
+                continuousSelectedMinutes = o.optDouble("continuousSelectedMinutes", 0.0).coerceAtLeast(0.0),
+                awayStreakMinutes = o.optDouble("awayStreakMinutes", 0.0).coerceAtLeast(0.0),
+                activeSessionPackage = o.optNullableString("activeSessionPackage"),
+                activeSessionStartMs = o.optNullableLong("activeSessionStartMs"),
+                lastSelectedPackage = o.optNullableString("lastSelectedPackage"),
+                lastSelectedEndedAtMs = o.optNullableLong("lastSelectedEndedAtMs"),
+                recentOpeningTimestampsMs = openings,
+                lastOpeningByPackageMs = lastOpeningMap,
+                lastTrackedSelectedApps = trackedApps,
+                lastNotifiedAtMs = o.optNullableLong("lastNotifiedAtMs"),
+                lastNotifiedMood = parsedMood,
+                dailySelectedMs = o.optLong("dailySelectedMs", 0L).coerceAtLeast(0L),
+                dailySelectedDateKey = o.optNullableString("dailySelectedDateKey"),
+            )
+        } catch (_: Exception) {
+            BehavioralCheckpoint()
+        }
+    }
+
+    @Synchronized
+    override fun save(checkpoint: BehavioralCheckpoint) {
+        val lastOpeningObj = JSONObject().apply {
+            checkpoint.lastOpeningByPackageMs.forEach { (pkg, ts) -> put(pkg, ts) }
+        }
+        val o = JSONObject()
+            .put("rawStrain", checkpoint.rawStrain.coerceIn(0.0, 100.0))
+            .put("lastProcessedAtMs", checkpoint.lastProcessedAtMs ?: JSONObject.NULL)
+            .put("lastElapsedRealtimeMs", checkpoint.lastElapsedRealtimeMs ?: JSONObject.NULL)
+            .put("lastBootCount", checkpoint.lastBootCount ?: JSONObject.NULL)
+            .put("continuousSelectedMinutes", checkpoint.continuousSelectedMinutes.coerceAtLeast(0.0))
+            .put("awayStreakMinutes", checkpoint.awayStreakMinutes.coerceAtLeast(0.0))
+            .put("activeSessionPackage", checkpoint.activeSessionPackage ?: JSONObject.NULL)
+            .put("activeSessionStartMs", checkpoint.activeSessionStartMs ?: JSONObject.NULL)
+            .put("lastSelectedPackage", checkpoint.lastSelectedPackage ?: JSONObject.NULL)
+            .put("lastSelectedEndedAtMs", checkpoint.lastSelectedEndedAtMs ?: JSONObject.NULL)
+            .put("recentOpenings", JSONArray(checkpoint.recentOpeningTimestampsMs))
+            .put("lastOpeningByPackage", lastOpeningObj)
+            .put("trackedApps", JSONArray(checkpoint.lastTrackedSelectedApps.toList()))
+            .put("lastNotifiedAtMs", checkpoint.lastNotifiedAtMs ?: JSONObject.NULL)
+            .put("lastNotifiedMood", checkpoint.lastNotifiedMood?.name ?: JSONObject.NULL)
+            .put("dailySelectedMs", checkpoint.dailySelectedMs.coerceAtLeast(0L))
+            .put("dailySelectedDateKey", checkpoint.dailySelectedDateKey ?: JSONObject.NULL)
+
+        prefs.edit().putString(KEY_CHECKPOINT, o.toString()).apply()
+    }
+
+    @Synchronized
+    override fun clear() {
+        prefs.edit().remove(KEY_CHECKPOINT).apply()
+    }
+
+    private fun JSONObject.optNullableLong(key: String): Long? =
+        if (has(key) && !isNull(key)) optLong(key) else null
+
+    private fun JSONObject.optNullableInt(key: String): Int? =
+        if (has(key) && !isNull(key)) optInt(key) else null
+
+    private fun JSONObject.optNullableString(key: String): String? =
+        if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null
+
+    companion object {
+        private const val PREFS_NAME = "cliperoo_wellbeing_v1"
+        private const val KEY_CHECKPOINT = "checkpoint_json"
+    }
+}
