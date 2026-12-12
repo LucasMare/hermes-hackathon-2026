@@ -1,9 +1,13 @@
 package com.cliperoo.app.data
 
+import com.cliperoo.app.core.AppController
+import com.cliperoo.app.core.LocalState
+import com.cliperoo.app.core.LocalStore
 import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.Profile
 import com.cliperoo.app.core.Sticker
+import com.cliperoo.app.wellbeing.DemoWellbeing
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -11,11 +15,20 @@ import org.junit.Test
 
 class FirebaseSocialGatewayTest {
 
+    private class MemoryLocalStore(var saved: LocalState = LocalState()) : LocalStore {
+        override fun load(): LocalState = saved
+        override fun save(state: LocalState) { saved = state }
+    }
+
+    private fun gatewayFor(store: InMemoryFirebaseStore): Pair<InMemorySocialBackend, FirebaseSocialGateway> {
+        val backend = InMemorySocialBackend(store)
+        return backend to FirebaseSocialGateway(backend = backend, clock = store::nowMillis)
+    }
+
     @Test
     fun anonymousSignInReusesExistingUidAndSeparatesFromDemoUuid() = runTest {
         val store = InMemoryFirebaseStore()
-        val backend = InMemorySocialBackend(store)
-        val gateway = FirebaseSocialGateway(backend)
+        val (_, gateway) = gatewayFor(store)
 
         assertEquals(Mode.LIVE, gateway.mode)
 
@@ -30,7 +43,6 @@ class FirebaseSocialGatewayTest {
         assertTrue(signedIn.id.startsWith("anon-"))
         assertEquals("Alice", signedIn.name)
 
-        // Subsequent signIn reuses exact same UID and preserves cloud edits
         val updated = signedIn.copy(name = "Alice Cloud", signature = "star")
         gateway.saveProfile(updated)
 
@@ -41,10 +53,10 @@ class FirebaseSocialGatewayTest {
     }
 
     @Test
-    fun twoDeviceClipRequiresBothConsentsAndPreservesImmutableSnapshots() = runTest {
+    fun twoDeviceConsentGatewayRequiresBothConsentsAndPreservesImmutableSnapshots() = runTest {
         val store = InMemoryFirebaseStore()
-        val aliceGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
-        val bobGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
+        val (_, aliceGateway) = gatewayFor(store)
+        val (_, bobGateway) = gatewayFor(store)
 
         var alice = aliceGateway.signIn(
             Profile(
@@ -62,8 +74,12 @@ class FirebaseSocialGatewayTest {
         )
         assertNotEquals(alice.id, bob.id)
 
-        // Alice creates invite + QR payload
+        // Alice creates invite + QR payload; before Bob joins, other is null
         val invite = aliceGateway.createInvitation(alice)
+        val waitingPreview = aliceGateway.preview(invite.code)
+        assertNull(waitingPreview.other)
+        assertFalse(waitingPreview.ownConfirmed)
+
         val parsedFromQr = ClipQrCodec.parseCode(aliceGateway.qrPayloadFor(invite))
         val parsedFromManual = ClipQrCodec.parseCode(aliceGateway.manualCodeFor(invite))
         assertEquals(invite.code, parsedFromQr)
@@ -72,21 +88,21 @@ class FirebaseSocialGatewayTest {
         // Bob joins
         bobGateway.joinInvitation(parsedFromQr, bob)
 
-        // Both see exact frozen snapshots before consenting
-        val previewForAlice = aliceGateway.observeInvitation(invite.code).first()!!
-        val previewForBob = bobGateway.observeInvitation(invite.code).first()!!
-        assertEquals(InvitationStatus.JOINED, previewForAlice.status)
-        assertEquals("Bob", previewForAlice.otherSnapshot(alice.id)?.name)
-        assertEquals("Alice", previewForBob.otherSnapshot(bob.id)?.name)
+        // Both see exact frozen snapshots via preview() and observeInvitation()
+        val alicePreview = aliceGateway.preview(invite.code)
+        val bobPreview = bobGateway.preview(invite.code)
+        assertEquals("Bob", alicePreview.other?.name)
+        assertEquals("Alice", bobPreview.other?.name)
+        assertEquals(InvitationStatus.JOINED, aliceGateway.observeInvitation(invite.code).first()?.status)
 
         // One-party confirmation is NOT enough
-        aliceGateway.confirmInvitation(invite.code, alice)
+        aliceGateway.confirm(alicePreview)
         assertTrue(aliceGateway.loadArchive(alice).isEmpty())
         assertTrue(bobGateway.loadArchive(bob).isEmpty())
 
         // Second-party confirmation completes atomically
         store.nowMillis += 1_000L
-        bobGateway.confirmInvitation(invite.code, bob)
+        bobGateway.confirm(bobPreview)
 
         val aliceArchive = aliceGateway.loadArchive(alice)
         val bobArchive = bobGateway.loadArchive(bob)
@@ -121,23 +137,153 @@ class FirebaseSocialGatewayTest {
     }
 
     @Test
-    fun joinerCanConfirmFirstAndRepeatedConfirmIsIdempotent() = runTest {
+    fun socialSessionEndToEndWorksWithLiveSocialAndDemoWellbeingIndependently() = runTest {
+        val store = InMemoryFirebaseStore(nowMillis = System.currentTimeMillis())
+        val (_, aliceGateway) = gatewayFor(store)
+        val (_, bobGateway) = gatewayFor(store)
+
+        val aliceDemoStore = MemoryLocalStore(
+            LocalState(profile = Profile(id = "demo-a", name = "Demo Alice"))
+        )
+        val bobDemoStore = MemoryLocalStore(
+            LocalState(profile = Profile(id = "demo-b", name = "Demo Bob"))
+        )
+
+        // Social is LIVE while wellbeing stays DEMO independently
+        val aliceApp = AppController(aliceDemoStore, DemoWellbeing(), aliceGateway)
+        val bobApp = AppController(bobDemoStore, DemoWellbeing(), bobGateway)
+
+        aliceApp.simulate(30)
+        assertEquals(30, aliceApp.state.value.wellbeing.strain)
+
+        aliceApp.session.signIn()
+        bobApp.session.signIn()
+        assertTrue(aliceApp.session.state.value.signedIn)
+        assertTrue(bobApp.session.state.value.signedIn)
+
+        aliceApp.name("Alice Live")
+        aliceApp.signature("flower")
+        aliceApp.toggleSticker("moon")
+        aliceApp.session.saveProfile()
+
+        bobApp.name("Bob Live")
+        bobApp.signature("book")
+        bobApp.toggleSticker("cat")
+        bobApp.session.saveProfile()
+
+        aliceApp.session.create()
+        val inviteCode = aliceApp.session.state.value.code!!
+        bobApp.session.join(ClipQrCodec.formatManualCode(inviteCode))
+
+        aliceApp.session.refreshPreview()
+        bobApp.session.refreshPreview()
+        val aliceShown = aliceApp.session.state.value.preview!!
+        val bobShown = bobApp.session.state.value.preview!!
+        assertEquals("Bob Live", aliceShown.other?.name)
+        assertEquals("Alice Live", bobShown.other?.name)
+
+        // Tampered preview cannot be confirmed
+        val tampered = aliceShown.copy(other = aliceShown.other!!.copy(signature = "star"))
+        aliceApp.session.confirm(tampered)
+        assertNotNull(aliceApp.session.state.value.error)
+
+        // Re-refresh preview and confirm exact frozen pair on both phones
+        aliceApp.session.refreshPreview()
+        bobApp.session.refreshPreview()
+        aliceApp.session.confirm(aliceApp.session.state.value.preview!!)
+        bobApp.session.confirm(bobApp.session.state.value.preview!!)
+        assertNull(aliceApp.session.state.value.error)
+        assertNull(bobApp.session.state.value.error)
+
+        // Refresh archive on both phones
+        aliceApp.session.refreshArchive()
+        bobApp.session.refreshArchive()
+        assertEquals(1, aliceApp.state.value.archive.size)
+        assertEquals(1, bobApp.state.value.archive.size)
+        assertEquals("book", aliceApp.state.value.archive.single().other.signature)
+        assertEquals("flower", bobApp.state.value.archive.single().other.signature)
+
+        // Editing live Paper after CLIP does not alter archived snapshots or demo local store
+        aliceApp.style("rose")
+        aliceApp.signature("heart")
+        aliceApp.session.saveProfile()
+        aliceApp.session.refreshArchive()
+        assertEquals("cream", aliceApp.state.value.archive.single().own.paper.style)
+        assertEquals("flower", aliceApp.state.value.archive.single().own.signature)
+        assertEquals("demo-a", aliceDemoStore.saved.profile.id)
+        assertTrue(aliceDemoStore.saved.archive.isEmpty())
+    }
+
+    @Test
+    fun legacyConfirmInvitationPathIsRejectedBecauseItCannotBindBothSnapshots() = runTest {
         val store = InMemoryFirebaseStore()
-        val aliceGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
-        val bobGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
+        val (_, aliceGateway) = gatewayFor(store)
+        val alice = aliceGateway.signIn(Profile(name = "Alice"))
+
+        try {
+            aliceGateway.confirmInvitation("ABCDEFGHJKMNPQ23", alice)
+            fail("Expected UnsupportedOperationException")
+        } catch (_: UnsupportedOperationException) {
+            // expected per docs/CONTRACTS.md
+        }
+    }
+
+    @Test
+    fun confirmRejectsMismatchedOwnOrOtherSnapshots() = runTest {
+        val store = InMemoryFirebaseStore()
+        val (_, aliceGateway) = gatewayFor(store)
+        val (_, bobGateway) = gatewayFor(store)
+
+        val alice = aliceGateway.signIn(Profile(name = "Alice", signature = "moon"))
+        val bob = bobGateway.signIn(Profile(name = "Bob", signature = "cat"))
+
+        val invite = aliceGateway.createInvitation(alice)
+        bobGateway.joinInvitation(invite.code, bob)
+        val alicePreview = aliceGateway.preview(invite.code)
+
+        try {
+            aliceGateway.confirm(
+                alicePreview.copy(other = alicePreview.other!!.copy(signature = "heart"))
+            )
+            fail("Expected SnapshotMismatch when other snapshot differs")
+        } catch (_: SocialException.SnapshotMismatch) {
+            // expected
+        }
+
+        try {
+            aliceGateway.confirm(
+                alicePreview.copy(own = alicePreview.own.copy(name = "Changed"))
+            )
+            fail("Expected SnapshotMismatch when own snapshot differs")
+        } catch (_: SocialException.SnapshotMismatch) {
+            // expected
+        }
+    }
+
+    @Test
+    fun joinerCanConfirmFirstAndCompletedPreviewReflectsBothConfirmations() = runTest {
+        val store = InMemoryFirebaseStore()
+        val (_, aliceGateway) = gatewayFor(store)
+        val (_, bobGateway) = gatewayFor(store)
 
         val alice = aliceGateway.signIn(Profile(name = "Alice", signature = "flower"))
         val bob = bobGateway.signIn(Profile(name = "Bob", signature = "book"))
 
         val invite = aliceGateway.createInvitation(alice)
         bobGateway.joinInvitation(invite.code, bob)
-        bobGateway.confirmInvitation(invite.code, bob)
-        bobGateway.confirmInvitation(invite.code, bob) // idempotent while waiting
+
+        val bobPreview = bobGateway.preview(invite.code)
+        bobGateway.confirm(bobPreview)
         assertTrue(bobGateway.loadArchive(bob).isEmpty())
 
-        aliceGateway.confirmInvitation(invite.code, alice)
-        aliceGateway.confirmInvitation(invite.code, alice) // idempotent replay after completion
+        val alicePreview = aliceGateway.preview(invite.code)
+        assertTrue(alicePreview.otherConfirmed)
+        assertFalse(alicePreview.ownConfirmed)
+        aliceGateway.confirm(alicePreview)
 
+        val finalAlicePreview = aliceGateway.preview(invite.code)
+        assertTrue(finalAlicePreview.ownConfirmed)
+        assertTrue(finalAlicePreview.otherConfirmed)
         assertEquals(1, store.events.size)
         assertEquals(1, aliceGateway.loadArchive(alice).size)
         assertEquals(1, bobGateway.loadArchive(bob).size)
@@ -146,9 +292,9 @@ class FirebaseSocialGatewayTest {
     @Test
     fun selfClipAndThirdPartyHijackAndUnauthorizedReadsAreBlocked() = runTest {
         val store = InMemoryFirebaseStore()
-        val aliceGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
-        val bobGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
-        val charlieGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
+        val (_, aliceGateway) = gatewayFor(store)
+        val (_, bobGateway) = gatewayFor(store)
+        val (_, charlieGateway) = gatewayFor(store)
 
         val alice = aliceGateway.signIn(Profile(name = "Alice", signature = "moon"))
         val bob = bobGateway.signIn(Profile(name = "Bob", signature = "cat"))
@@ -156,7 +302,6 @@ class FirebaseSocialGatewayTest {
 
         val invite = aliceGateway.createInvitation(alice)
 
-        // Self-CLIP blocked
         try {
             aliceGateway.joinInvitation(invite.code, alice)
             fail("Expected SelfClipNotAllowed")
@@ -166,7 +311,6 @@ class FirebaseSocialGatewayTest {
 
         bobGateway.joinInvitation(invite.code, bob)
 
-        // Third participant cannot join or read joined invitation
         try {
             charlieGateway.joinInvitation(invite.code, charlie)
             fail("Expected InvitationAlreadyClaimed")
@@ -175,23 +319,22 @@ class FirebaseSocialGatewayTest {
         }
 
         try {
-            charlieGateway.getInvitationState(invite.code)
+            charlieGateway.preview(invite.code)
             fail("Expected PermissionDenied")
         } catch (_: SocialException.PermissionDenied) {
             // expected
         }
 
-        // Complete exchange and confirm Charlie's archive stays empty
-        aliceGateway.confirmInvitation(invite.code, alice)
-        bobGateway.confirmInvitation(invite.code, bob)
+        aliceGateway.confirm(aliceGateway.preview(invite.code))
+        bobGateway.confirm(bobGateway.preview(invite.code))
         assertTrue(charlieGateway.loadArchive(charlie).isEmpty())
     }
 
     @Test
     fun expiredAndCancelledInvitationsAreRejected() = runTest {
         val store = InMemoryFirebaseStore()
-        val aliceGateway = FirebaseSocialGateway(InMemorySocialBackend(store), inviteTtlSeconds = 60)
-        val bobGateway = FirebaseSocialGateway(InMemorySocialBackend(store), inviteTtlSeconds = 60)
+        val aliceGateway = FirebaseSocialGateway(InMemorySocialBackend(store), inviteTtlSeconds = 60, clock = store::nowMillis)
+        val bobGateway = FirebaseSocialGateway(InMemorySocialBackend(store), inviteTtlSeconds = 60, clock = store::nowMillis)
 
         val alice = aliceGateway.signIn(Profile(name = "Alice", signature = "moon"))
         val bob = bobGateway.signIn(Profile(name = "Bob", signature = "cat"))
@@ -218,30 +361,17 @@ class FirebaseSocialGatewayTest {
     }
 
     @Test
-    fun paperEditAfterJoinPreventsSilentMismatchOnConfirm() = runTest {
-        val store = InMemoryFirebaseStore()
-        val aliceGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
-        val bobGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
-
-        val alice = aliceGateway.signIn(Profile(name = "Alice", signature = "moon"))
-        val bob = bobGateway.signIn(Profile(name = "Bob", signature = "cat"))
-
-        val invite = aliceGateway.createInvitation(alice)
-        bobGateway.joinInvitation(invite.code, bob)
-
-        val editedAlice = alice.copy(signature = "heart")
+    fun unconfiguredAndOfflineErrorsFailExplicitlyWithoutFakeFallback() = runTest {
+        val unconfigured = FirebaseSocialGateway(UnconfiguredSocialBackend("Missing google-services.json"))
         try {
-            aliceGateway.confirmInvitation(invite.code, editedAlice)
-            fail("Expected SnapshotMismatch")
-        } catch (_: SocialException.SnapshotMismatch) {
+            unconfigured.signIn(Profile(name = "Alice"))
+            fail("Expected NotConfigured")
+        } catch (_: SocialException.NotConfigured) {
             // expected
         }
-    }
 
-    @Test
-    fun offlineErrorsFailExplicitlyWithoutFakeFallbackAndSimulateClipIsForbidden() = runTest {
         val store = InMemoryFirebaseStore()
-        val aliceGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
+        val (_, aliceGateway) = gatewayFor(store)
         val alice = aliceGateway.signIn(Profile(name = "Alice", signature = "moon"))
 
         try {
@@ -270,7 +400,7 @@ class FirebaseSocialGatewayTest {
     @Test
     fun profileValidationRejectsMismatchedIdentityAndInvalidStickers() = runTest {
         val store = InMemoryFirebaseStore()
-        val aliceGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
+        val (_, aliceGateway) = gatewayFor(store)
         val alice = aliceGateway.signIn(Profile(name = "Alice", signature = "moon"))
 
         try {
@@ -291,23 +421,21 @@ class FirebaseSocialGatewayTest {
     @Test
     fun deletingAccountRemovesCloudProfileWithoutCorruptingPartnersArchive() = runTest {
         val store = InMemoryFirebaseStore()
-        val aliceBackend = InMemorySocialBackend(store)
-        val aliceGateway = FirebaseSocialGateway(aliceBackend)
-        val bobGateway = FirebaseSocialGateway(InMemorySocialBackend(store))
+        val (aliceBackend, aliceGateway) = gatewayFor(store)
+        val (_, bobGateway) = gatewayFor(store)
 
         val alice = aliceGateway.signIn(Profile(name = "Alice", signature = "moon"))
         val bob = bobGateway.signIn(Profile(name = "Bob", signature = "cat"))
 
         val invite = aliceGateway.createInvitation(alice)
         bobGateway.joinInvitation(invite.code, bob)
-        aliceGateway.confirmInvitation(invite.code, alice)
-        bobGateway.confirmInvitation(invite.code, bob)
+        aliceGateway.confirm(aliceGateway.preview(invite.code))
+        bobGateway.confirm(bobGateway.preview(invite.code))
 
         aliceGateway.deleteAccount(alice)
         assertNull(store.users[alice.id])
         assertNull(aliceBackend.currentUid())
 
-        // Partner's archived memory remains intact
         val bobArchive = bobGateway.loadArchive(bob)
         assertEquals(1, bobArchive.size)
         assertEquals("Alice", bobArchive[0].other.name)

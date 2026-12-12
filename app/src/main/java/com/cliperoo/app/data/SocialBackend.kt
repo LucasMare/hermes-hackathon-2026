@@ -117,10 +117,11 @@ interface SocialBackend {
         joinerSnapshot: PaperSnapshot
     ): InvitationRecord
 
-    suspend fun confirmInvitation(
+    suspend fun confirmConsent(
         code: String,
         actorUid: String,
-        expectedSnapshot: PaperSnapshot
+        expectedOwn: PaperSnapshot,
+        expectedOther: PaperSnapshot
     ): InvitationRecord
 
     suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord

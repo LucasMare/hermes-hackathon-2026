@@ -38,6 +38,9 @@ object FirebaseClientProvider {
         }
     }
 
+    fun isConfigured(context: Context, explicitOptions: FirebaseOptions? = null): Boolean =
+        status(context, explicitOptions) is FirebaseConfigStatus.Configured
+
     fun createBackend(
         context: Context,
         explicitOptions: FirebaseOptions? = null,

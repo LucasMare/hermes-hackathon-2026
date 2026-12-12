@@ -3,26 +3,29 @@ package com.cliperoo.app.data
 import android.content.Context
 import com.cliperoo.app.core.ClipEvent
 import com.cliperoo.app.core.ClipInvitation
+import com.cliperoo.app.core.ConsentGateway
+import com.cliperoo.app.core.ConsentPreview
 import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.Profile
-import com.cliperoo.app.core.SocialGateway
 import com.cliperoo.app.core.snapshot
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.security.SecureRandom
 
 /**
- * Live [SocialGateway] backed by Firebase Anonymous Auth and Cloud Firestore.
+ * Live [ConsentGateway] backed by Firebase Anonymous Auth and Cloud Firestore.
  *
  * - Keeps live Firebase UID identity strictly separate from local demo UUIDs.
+ * - Binds mutual consent to both frozen displayed Paper snapshots via [preview] and [confirm].
  * - Never fabricates mock/demo data or silently falls back to DemoSocial on error.
  * - Never stores or transmits behavioral strain, selected apps, or raw screen time.
  */
 class FirebaseSocialGateway(
     private val backend: SocialBackend,
     private val random: SecureRandom = SecureRandom(),
-    private val inviteTtlSeconds: Int = SocialConstants.INVITE_TTL_SECONDS
-) : SocialGateway {
+    private val inviteTtlSeconds: Int = SocialConstants.INVITE_TTL_SECONDS,
+    private val clock: () -> Long = System::currentTimeMillis
+) : ConsentGateway {
 
     init {
         require(inviteTtlSeconds in SocialConstants.MIN_INVITE_TTL_SECONDS..SocialConstants.MAX_INVITE_TTL_SECONDS) {
@@ -89,18 +92,62 @@ class FirebaseSocialGateway(
     }
 
     /**
-     * Records this participant's explicit consent to the frozen snapshots on [code].
-     * When the second participant confirms, atomically completes the invitation and creates
-     * the shared immutable `clipEvents/{code}` archive record.
+     * Returns the viewer-relative frozen [ConsentPreview] for an invitation that the
+     * authenticated user created or joined. Null `other` means waiting for the second user.
      */
-    override suspend fun confirmInvitation(code: String, profile: Profile) {
-        val uid = requireAuthenticatedUid(profile)
+    override suspend fun preview(code: String): ConsentPreview {
+        val uid = requireSignedInUid()
         val normalizedCode = ClipQrCodec.parseCode(code)
-        val validated = profile.toValidatedCloudProfile(uid)
-        backend.confirmInvitation(
+        val record = backend.getInvitation(normalizedCode)
+            ?: throw SocialException.InvitationNotFound("Invitation not found.")
+        return toConsentPreview(
+            record = record,
+            viewerUid = uid,
+            // Preserve non-URI caller code string so SocialSession.refreshPreview() matches exact code.
+            displayedCode = if (code.contains("://")) record.code else code
+        )
+    }
+
+    /**
+     * Atomically verifies both displayed snapshots in [preview], participant identity,
+     * and invitation expiry on the server before recording this user's consent (and
+     * creating `clipEvents/{code}` when both users have confirmed).
+     */
+    override suspend fun confirm(preview: ConsentPreview) {
+        val uid = requireSignedInUid()
+        if (preview.own.userId != uid) {
+            throw SocialException.IdentityMismatch(
+                "Preview own userId (${preview.own.userId}) does not match signed-in user ($uid)."
+            )
+        }
+        val other = preview.other
+            ?: throw SocialException.SyncFailed("Cannot confirm before another participant joins.")
+        if (other.userId == uid) {
+            throw SocialException.SelfClipNotAllowed("Cannot confirm a self-CLIP preview.")
+        }
+        if (preview.ownConfirmed) {
+            throw SocialException.SyncFailed("You have already confirmed this invitation.")
+        }
+        if (preview.invitation.expiresAt <= clock()) {
+            throw SocialException.InvitationExpired("This invitation has expired.")
+        }
+
+        val normalizedCode = ClipQrCodec.parseCode(preview.invitation.code)
+        backend.confirmConsent(
             code = normalizedCode,
             actorUid = uid,
-            expectedSnapshot = validated.snapshot()
+            expectedOwn = preview.own,
+            expectedOther = other
+        )
+    }
+
+    /**
+     * Rejected in LIVE mode because [confirmInvitation] cannot bind the other participant's
+     * displayed snapshot. Use [ConsentGateway.preview] and [ConsentGateway.confirm] instead.
+     */
+    override suspend fun confirmInvitation(code: String, profile: Profile) {
+        throw UnsupportedOperationException(
+            "confirmInvitation(code, profile) cannot bind both displayed snapshots. Use ConsentGateway.preview(code) and ConsentGateway.confirm(preview)."
         )
     }
 
@@ -120,10 +167,6 @@ class FirebaseSocialGateway(
         )
     }
 
-    /**
-     * Observes live invitation state (joined partner preview, both confirmations, completion, cancellation)
-     * so UI can present the exact frozen snapshot consent screen in real time.
-     */
     fun observeInvitation(code: String): Flow<InvitationState?> {
         val normalizedCode = ClipQrCodec.parseCode(code)
         return backend.observeInvitation(normalizedCode).map { it?.toInvitationState() }
@@ -152,9 +195,51 @@ class FirebaseSocialGateway(
 
     fun manualCodeFor(invitation: ClipInvitation): String = ClipQrCodec.formatManualCode(invitation.code)
 
-    private suspend fun requireAuthenticatedUid(profile: Profile): String {
-        val uid = backend.currentUid()
+    private fun toConsentPreview(
+        record: InvitationRecord,
+        viewerUid: String,
+        displayedCode: String
+    ): ConsentPreview {
+        if (viewerUid != record.creatorUid && viewerUid != record.joinerUid) {
+            throw SocialException.PermissionDenied("You are not a participant in this invitation.")
+        }
+        if (record.status == InvitationStatus.CANCELLED) {
+            throw SocialException.InvitationCancelled("This invitation was cancelled.")
+        }
+        if (record.status != InvitationStatus.COMPLETED && clock() >= record.expiresAtMillis) {
+            throw SocialException.InvitationExpired("This invitation has expired.")
+        }
+
+        val isCreator = viewerUid == record.creatorUid
+        val own = if (isCreator) {
+            record.creatorSnapshot.deepCopy()
+        } else {
+            record.joinerSnapshot?.deepCopy()
+                ?: throw SocialException.SyncFailed("Joiner snapshot is missing.")
+        }
+        val other = if (isCreator) {
+            record.joinerSnapshot?.deepCopy()
+        } else {
+            record.creatorSnapshot.deepCopy()
+        }
+        val ownConfirmed = if (isCreator) record.creatorConfirmed else record.joinerConfirmed
+        val otherConfirmed = if (isCreator) record.joinerConfirmed else record.creatorConfirmed
+
+        return ConsentPreview(
+            invitation = ClipInvitation(code = displayedCode, expiresAt = record.expiresAtMillis),
+            own = own,
+            other = other,
+            ownConfirmed = ownConfirmed,
+            otherConfirmed = otherConfirmed
+        )
+    }
+
+    private suspend fun requireSignedInUid(): String =
+        backend.currentUid()
             ?: throw SocialException.NotAuthenticated("Sign in anonymously before performing live social actions.")
+
+    private suspend fun requireAuthenticatedUid(profile: Profile): String {
+        val uid = requireSignedInUid()
         if (profile.id != uid) {
             throw SocialException.IdentityMismatch(
                 "Live profile identity (${profile.id}) does not match authenticated user ($uid)."

@@ -42,10 +42,11 @@ internal class UnconfiguredSocialBackend(private val reason: String) : SocialBac
         joinerUid: String,
         joinerSnapshot: PaperSnapshot
     ): InvitationRecord = throw SocialException.NotConfigured(reason)
-    override suspend fun confirmInvitation(
+    override suspend fun confirmConsent(
         code: String,
         actorUid: String,
-        expectedSnapshot: PaperSnapshot
+        expectedOwn: PaperSnapshot,
+        expectedOther: PaperSnapshot
     ): InvitationRecord = throw SocialException.NotConfigured(reason)
     override suspend fun cancelInvitation(code: String, actorUid: String): InvitationRecord =
         throw SocialException.NotConfigured(reason)
@@ -230,10 +231,11 @@ class FirestoreSocialBackend(
         }.await()
     }
 
-    override suspend fun confirmInvitation(
+    override suspend fun confirmConsent(
         code: String,
         actorUid: String,
-        expectedSnapshot: PaperSnapshot
+        expectedOwn: PaperSnapshot,
+        expectedOther: PaperSnapshot
     ): InvitationRecord = runFirebaseCall("Failed to confirm CLIP invitation") {
         val inviteRef = firestore.collection(FirestorePaths.CLIP_INVITATIONS).document(code)
         val eventRef = firestore.collection(FirestorePaths.CLIP_EVENTS).document(code)
@@ -257,7 +259,15 @@ class FirestoreSocialBackend(
                 InvitationStatus.OPEN ->
                     throw SocialException.SyncFailed("Waiting for a second participant to join before confirming.")
                 InvitationStatus.COMPLETED -> {
-                    // Idempotent return if already completed by both parties.
+                    val joinerSnap = current.joinerSnapshot
+                        ?: throw SocialException.SyncFailed("Completed invitation is missing joiner snapshot.")
+                    val actualOwn = if (isCreator) current.creatorSnapshot else joinerSnap
+                    val actualOther = if (isCreator) joinerSnap else current.creatorSnapshot
+                    if (actualOwn.normalizedForComparison() != expectedOwn.normalizedForComparison() ||
+                        actualOther.normalizedForComparison() != expectedOther.normalizedForComparison()
+                    ) {
+                        throw SocialException.SnapshotMismatch("Completed snapshots do not match the preview.")
+                    }
                     val eventDoc = tx.get(eventRef)
                     if (!eventDoc.exists()) {
                         throw SocialException.SyncFailed("Invitation is marked completed but archive event is missing.")
@@ -269,10 +279,15 @@ class FirestoreSocialBackend(
                         throw SocialException.InvitationExpired("This invitation expired before both parties confirmed.")
                     }
 
-                    val frozenOwn = if (isCreator) current.creatorSnapshot else current.joinerSnapshot
-                    if (frozenOwn == null || frozenOwn.normalizedForComparison() != expectedSnapshot.normalizedForComparison()) {
+                    val joinerSnap = current.joinerSnapshot
+                        ?: throw SocialException.SyncFailed("Joiner snapshot is missing.")
+                    val actualOwn = if (isCreator) current.creatorSnapshot else joinerSnap
+                    val actualOther = if (isCreator) joinerSnap else current.creatorSnapshot
+                    if (actualOwn.normalizedForComparison() != expectedOwn.normalizedForComparison() ||
+                        actualOther.normalizedForComparison() != expectedOther.normalizedForComparison()
+                    ) {
                         throw SocialException.SnapshotMismatch(
-                            "Your paper changed after joining this invitation. Create or rejoin a fresh invitation to share your updated paper."
+                            "Preview snapshots do not match the server invitation. Refresh and review again."
                         )
                     }
 
@@ -294,8 +309,6 @@ class FirestoreSocialBackend(
                             joinerConfirmed = if (isJoiner) true else current.joinerConfirmed
                         )
                     } else {
-                        val joinerSnap = current.joinerSnapshot
-                            ?: throw SocialException.SyncFailed("Joiner snapshot is missing.")
                         val updates = mutableMapOf<String, Any>(
                             FirestoreFields.STATUS to InvitationStatus.COMPLETED.name,
                             FirestoreFields.COMPLETED_AT to FieldValue.serverTimestamp(),

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
-class InMemoryFirebaseStore(var nowMillis: Long = 1_700_000_000_000L) {
+class InMemoryFirebaseStore(var nowMillis: Long = System.currentTimeMillis()) {
     var offline: Boolean = false
     val users = linkedMapOf<String, StoredUserProfile>()
     val invitations = linkedMapOf<String, InvitationRecord>()
@@ -157,10 +157,11 @@ class InMemorySocialBackend(
         }
     }
 
-    override suspend fun confirmInvitation(
+    override suspend fun confirmConsent(
         code: String,
         actorUid: String,
-        expectedSnapshot: PaperSnapshot
+        expectedOwn: PaperSnapshot,
+        expectedOther: PaperSnapshot
     ): InvitationRecord {
         store.requireOnline()
         if (signedInUid != actorUid) throw SocialException.PermissionDenied("Actor UID mismatch.")
@@ -169,19 +170,34 @@ class InMemorySocialBackend(
         if (actorUid !in current.participantUids) {
             throw SocialException.PermissionDenied("Not a participant.")
         }
+        val isCreator = actorUid == current.creatorUid
         return when (current.status) {
             InvitationStatus.CANCELLED -> throw SocialException.InvitationCancelled("Invitation cancelled.")
             InvitationStatus.OPEN -> throw SocialException.SyncFailed("Waiting for partner to join.")
-            InvitationStatus.COMPLETED -> current
+            InvitationStatus.COMPLETED -> {
+                val joinerSnap = current.joinerSnapshot ?: error("Missing joiner snapshot")
+                val actualOwn = if (isCreator) current.creatorSnapshot else joinerSnap
+                val actualOther = if (isCreator) joinerSnap else current.creatorSnapshot
+                if (actualOwn.normalizedForComparison() != expectedOwn.normalizedForComparison() ||
+                    actualOther.normalizedForComparison() != expectedOther.normalizedForComparison()
+                ) {
+                    throw SocialException.SnapshotMismatch("Completed snapshots do not match preview.")
+                }
+                current
+            }
             InvitationStatus.JOINED -> {
                 if (store.nowMillis >= current.expiresAtMillis) {
                     throw SocialException.InvitationExpired("Invitation expired.")
                 }
-                val isCreator = actorUid == current.creatorUid
-                val frozenOwn = if (isCreator) current.creatorSnapshot else current.joinerSnapshot
-                if (frozenOwn == null || frozenOwn.normalizedForComparison() != expectedSnapshot.normalizedForComparison()) {
-                    throw SocialException.SnapshotMismatch("Paper changed after joining.")
+                val joinerSnap = current.joinerSnapshot ?: error("Missing joiner snapshot")
+                val actualOwn = if (isCreator) current.creatorSnapshot else joinerSnap
+                val actualOther = if (isCreator) joinerSnap else current.creatorSnapshot
+                if (actualOwn.normalizedForComparison() != expectedOwn.normalizedForComparison() ||
+                    actualOther.normalizedForComparison() != expectedOther.normalizedForComparison()
+                ) {
+                    throw SocialException.SnapshotMismatch("Preview snapshots do not match invitation.")
                 }
+
                 val alreadyConfirmed = if (isCreator) current.creatorConfirmed else current.joinerConfirmed
                 if (alreadyConfirmed) return current
 
@@ -194,7 +210,6 @@ class InMemorySocialBackend(
                     store.publishInvitation(updated)
                     updated
                 } else {
-                    val joinerSnap = current.joinerSnapshot ?: error("Missing joiner snapshot")
                     val now = store.nowMillis
                     val completed = current.copy(
                         creatorConfirmed = true,
