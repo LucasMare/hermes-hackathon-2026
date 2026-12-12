@@ -9,17 +9,30 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+fun gatewayMode(key: String, default: String): String =
+    providers.gradleProperty(key).getOrElse(default).uppercase().also {
+        require(it in setOf("DEMO", "LIVE")) { "$key must be DEMO or LIVE" }
+    }
+
+val usageMode = gatewayMode("cliperoo.usage", "LIVE")
+val socialMode = gatewayMode("cliperoo.social", if (file("google-services.json").isFile) "LIVE" else "DEMO")
+
 android {
     namespace = "com.cliperoo.app"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.cliperoo.app"
+        buildConfigField("String", "USAGE_MODE", "\"$usageMode\"")
+        buildConfigField("String", "SOCIAL_MODE", "\"$socialMode\"")
         minSdk = 28
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
@@ -40,6 +53,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

@@ -22,28 +22,15 @@ Install `firebase-tools` (`npm i -g firebase-tools`), then run:
 cd firebase-tests
 npm install
 cd ..
-firebase emulators:exec --only firestore "npm --prefix firebase-tests test"
+firebase emulators:exec --project cliperoo-rules-test --only firestore "npm --prefix firebase-tests test"
 ```
 This tests unauthenticated denials, profile privacy, rejection of private wellbeing fields, self-CLIP rejection, third-party hijack prevention, expired invite rejection, one-party confirmation denial, snapshot spoofing rejection, atomic `clipEvents` creation, archive privacy, and completed event immutability.
 
-## 3. Activating Live Social in `AppGraph` / `MainActivity`
-`FirebaseSocialGateway` implements `com.cliperoo.app.core.ConsentGateway` (`Mode.LIVE`).
+## 3. Integrated mode selection
 
-1. **Preserve DEMO fallback when unconfigured**:
-   `AppGraph(context)` defaults both `usageMode` and `socialMode` to `Mode.DEMO`, so the default APK launches and works without `app/google-services.json`.
-2. **Independent LIVE social activation**:
-   Check `FirebaseClientProvider.isConfigured(context)` (or switch explicitly when live social UI is enabled) and wire `AppGraph` independently of `usageMode`:
-   ```kotlin
-   val useLiveSocial = FirebaseClientProvider.isConfigured(applicationContext) // and live social UI flag
-   val graph = AppGraph(
-       context = applicationContext,
-       usageMode = Mode.DEMO, // or Mode.LIVE independently
-       socialMode = if (useLiveSocial) Mode.LIVE else Mode.DEMO,
-       liveSocial = if (useLiveSocial) FirebaseSocialGateway.create(applicationContext) else null
-   )
-   ```
-   - Never silently switch from `Mode.LIVE` back to `DemoSocial` on runtime/network errors.
-   - If `FirebaseSocialGateway.create(context)` is called when Firebase is not configured, it does not crash construction; all live gateway methods throw `SocialException.NotConfigured` explicitly.
+MainActivity constructs the controller through CliperooModel. The Gradle build selects live monitoring by default. Social defaults to LIVE if app/google-services.json exists and DEMO otherwise. Override independently with `-Pcliperoo.usage=DEMO` or `-Pcliperoo.social=LIVE`. An explicit LIVE build without configuration presents a sign-in error. It cannot create local demo exchanges.
+
+A guest claims a code with a write-only transaction and reads only after acceptance. Deploy these rules with the new client. Existing clients that first read the host Paper will be refused. Both sides can refresh the preview manually.
 
 ## 4. `SocialSession` + `ConsentGateway` Flow (UI Integration)
 Collect `controller.session.state` (`SocialStatus`) and invoke `controller.session` suspend methods from a main-thread coroutine:

@@ -396,7 +396,7 @@ fun PaperEditorScreen(
         // Signature seal selector (distinct from decorative stickers)
         SectionCard(
             title = "Your signature seal",
-            subtitle = "A copy of this seal is gifted to friends whenever you CLIP together."
+            subtitle = "Clipper wears this seal. Friends receive a copy when you CLIP together."
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 stickerCatalog.entries.chunked(4).forEach { row ->

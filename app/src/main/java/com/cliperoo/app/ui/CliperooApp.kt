@@ -76,9 +76,18 @@ fun CliperooApp(controller: AppController) {
         state.profile.paper.stickers.isEmpty() &&
         state.archive.isEmpty()
 
-    var showOnboarding by rememberSaveable { mutableStateOf(isFreshProfile) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember { context.getSharedPreferences("cliperoo_ui", android.content.Context.MODE_PRIVATE) }
+    val welcomeKey = "welcome_done_${controller.social.mode}"
+    var showOnboarding by rememberSaveable {
+        mutableStateOf(isFreshProfile && !settings.getBoolean(welcomeKey, false))
+    }
+    fun finishWelcome() {
+        settings.edit().putBoolean(welcomeKey, true).apply()
+        showOnboarding = false
+    }
     var currentTab by rememberSaveable { mutableStateOf(CliperooTab.HOME.name) }
-    var hasUnsavedLiveChanges by remember { mutableStateOf(false) }
+    var hasUnsavedLiveChanges by rememberSaveable { mutableStateOf(false) }
     var lastLiveSaveConfirmed by remember { mutableStateOf(false) }
     var pendingLeaveTab by remember { mutableStateOf<CliperooTab?>(null) }
 
@@ -125,8 +134,8 @@ fun CliperooApp(controller: AppController) {
                     socialStatus = socialStatus,
                     controller = controller,
                     onSignIn = ::signInAndLoadArchive,
-                    onLiveSaveAndFinish = { saveLiveProfile { showOnboarding = false } },
-                    onFinish = { showOnboarding = false },
+                    onLiveSaveAndFinish = { saveLiveProfile(::finishWelcome) },
+                    onFinish = ::finishWelcome,
                     modifier = Modifier.padding(padding)
                 )
             }

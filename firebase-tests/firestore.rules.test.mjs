@@ -9,6 +9,7 @@ import {
   assertSucceeds
 } from '@firebase/rules-unit-testing';
 import {
+  arrayUnion,
   collection,
   doc,
   getDoc,
@@ -108,6 +109,12 @@ test('user profiles are strictly private and reject wellbeing fields', async () 
     updatedAt: serverTimestamp()
   }));
 
+  const paper = snapshot('alice', 'Alice', 'moon').paper;
+  paper.stickers = Array.from({ length: 8 }, () => ({ ...paper.stickers[0] }));
+  await assertSucceeds(updateDoc(doc(aliceDb, 'users/alice'), {
+    paper, updatedAt: serverTimestamp()
+  }));
+
   // Reject private behavioral/wellbeing fields
   await assertFails(updateDoc(doc(aliceDb, 'users/alice'), {
     strain: 80,
@@ -123,17 +130,24 @@ test('full two-party CLIP succeeds atomically and keeps archive private and immu
 
   const aliceSnap = snapshot('alice', 'Alice', 'moon', 'cream');
   const bobSnap = snapshot('bob', 'Bob', 'cat', 'sage');
+  bobSnap.paper.stickers = Array.from({ length: 8 }, () => ({ ...bobSnap.paper.stickers[0] }));
 
+  aliceSnap.paper.stickers = Array.from({ length: 8 }, () => ({ ...aliceSnap.paper.stickers[0] }));
   // 1. Alice creates invite
   await assertSucceeds(setDoc(doc(aliceDb, `clipInvitations/${code}`), openInviteDoc(code, 'alice', aliceSnap)));
 
-  // 2. Bob joins invite
-  await assertSucceeds(updateDoc(doc(bobDb, `clipInvitations/${code}`), {
-    joinerUid: 'bob',
-    participantUids: ['alice', 'bob'],
-    joinerSnapshot: bobSnap,
-    status: 'JOINED'
+  // The host Paper stays private until a guest claims the invitation.
+  const guestRef = doc(bobDb, `clipInvitations/${code}`);
+  await assertFails(getDoc(guestRef));
+  await assertSucceeds(runTransaction(bobDb, async tx => {
+    tx.update(guestRef, {
+      joinerUid: 'bob',
+      participantUids: arrayUnion('bob'),
+      joinerSnapshot: bobSnap,
+      status: 'JOINED'
+    });
   }));
+  assert.deepEqual((await getDoc(guestRef)).data().creatorSnapshot, aliceSnap);
 
   // Stranger Charlie cannot read joined invite or list invitations
   await assertFails(getDoc(doc(charlieDb, `clipInvitations/${code}`)));
@@ -282,4 +296,16 @@ test('Android create transaction succeeds once and rejects code reuse', async ()
     tx.set(ref, openInviteDoc(code, "alice", snapshot("alice","Changed","cat")));
   }));
   assert.equal((await getDoc(ref)).data().creatorSnapshot.name, "Alice");
+});
+
+test('Paper stickers reject nested usage fields and allow the full catalog', async () => {
+  const db = testEnv.authenticatedContext('alice').firestore();
+  const code = 'ABCDEFGHJKMNPQ28';
+  const ref = doc(db, 'clipInvitations', code);
+  const own = snapshot('alice', 'Alice', 'moon');
+  own.paper.stickers = Array.from({ length: 8 }, () => ({ ...own.paper.stickers[0] }));
+  own.paper.stickers[7].strain = 80;
+  await assertFails(setDoc(ref, openInviteDoc(code, 'alice', own)));
+  delete own.paper.stickers[7].strain;
+  await assertSucceeds(setDoc(ref, openInviteDoc(code, 'alice', own)));
 });

@@ -14,14 +14,28 @@ service cloud.firestore {
       return id in ['moon', 'star', 'coffee', 'cat', 'music', 'flower', 'heart', 'book'];
     }
 
+    function validSticker(s) {
+      return s.keys().hasOnly(['id', 'x', 'y', 'rotation'])
+        && isValidStickerId(s.id)
+        && s.x >= 0 && s.x <= 1
+        && s.y >= 0 && s.y <= 1
+        && s.rotation >= -360 && s.rotation <= 360;
+    }
+
     function isValidPaper(paper) {
-      return paper is map
-        && paper.keys().hasOnly(['style', 'stickers'])
-        && paper.keys().hasAll(['style', 'stickers'])
-        && paper.style is string
+      let items = paper.stickers;
+      let n = items.size();
+      return paper.keys().hasOnly(['style', 'stickers'])
         && isValidStyle(paper.style)
-        && paper.stickers is list
-        && paper.stickers.size() <= 24;
+        && items is list && n <= 8
+        && (n <= 0 || validSticker(items[0]))
+        && (n <= 1 || validSticker(items[1]))
+        && (n <= 2 || validSticker(items[2]))
+        && (n <= 3 || validSticker(items[3]))
+        && (n <= 4 || validSticker(items[4]))
+        && (n <= 5 || validSticker(items[5]))
+        && (n <= 6 || validSticker(items[6]))
+        && (n <= 7 || validSticker(items[7]));
     }
 
     function isValidSnapshot(snap, expectedUid) {
@@ -200,17 +214,13 @@ service cloud.firestore {
 
     // Short-lived non-enumerable Let's CLIP invitations.
     match /clipInvitations/{invitationId} {
-      allow get: if isSignedIn() && (
-        (request.auth.uid in resource.data.participantUids) ||
-        (resource.data.status == 'OPEN' && isNotExpired(resource.data))
-      );
-      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+      allow get, list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
       allow create: if isSignedIn() && isValidInviteCreate(invitationId, request.resource.data);
       allow update: if isSignedIn() && (
-        isValidInviteJoin() ||
-        isValidInviteConfirmFirst() ||
-        isValidInviteConfirmComplete(invitationId) ||
-        isValidInviteCancel()
+        request.resource.data.status == 'CANCELLED' ? isValidInviteCancel() :
+        resource.data.status == 'OPEN' ? isValidInviteJoin() :
+        request.resource.data.status == 'COMPLETED' ? isValidInviteConfirmComplete(invitationId) :
+        isValidInviteConfirmFirst()
       );
       allow delete: if isSignedIn()
         && request.auth.uid == resource.data.creatorUid

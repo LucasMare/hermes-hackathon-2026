@@ -1,5 +1,15 @@
 package com.cliperoo.app.ui.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import com.cliperoo.app.data.ClipQrCodec
+import com.cliperoo.app.data.QrMatrixEncoder
+import com.cliperoo.app.data.QrScanOutcome
+import com.cliperoo.app.data.QrScannerSupport
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,9 +56,8 @@ import com.cliperoo.app.core.ClipEvent
 import com.cliperoo.app.core.ConsentPreview
 import com.cliperoo.app.core.LocalState
 import com.cliperoo.app.core.Mode
-import com.cliperoo.app.core.Paper
+import com.cliperoo.app.data.DemoSocial
 import com.cliperoo.app.core.SocialStatus
-import com.cliperoo.app.core.Sticker
 import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.core.stickerCatalog
 import com.cliperoo.app.ui.components.ClipInkIcon
@@ -150,16 +159,6 @@ private fun DemoClipSection(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var lastEvent by remember { mutableStateOf<ClipEvent?>(null) }
 
-    val demoFriendPaper = remember {
-        Paper(
-            style = "sage",
-            stickers = listOf(
-                Sticker("cat", 0.35f, 0.45f, -6f),
-                Sticker("star", 0.70f, 0.68f, 8f)
-            )
-        )
-    }
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -167,7 +166,7 @@ private fun DemoClipSection(
         border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.3f))
     ) {
         Text(
-            text = "DEMO EXCHANGE • Simulated local friend. Live QR & two-phone exchange runs when live social mode is wired.",
+            text = "DEMO EXCHANGE • Simulated local friend. No invitation or memory leaves this device.",
             style = MaterialTheme.typography.labelSmall,
             color = CliperooColors.Terracotta,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -289,9 +288,9 @@ private fun DemoClipSection(
                                         color = CliperooColors.ForestInk
                                     )
                                     PaperSheet(
-                                        paper = demoFriendPaper,
+                                        paper = DemoSocial.friend.paper,
                                         wellbeing = WellbeingState(),
-                                        signatureId = "cat",
+                                        signatureId = DemoSocial.friend.signature,
                                         showClipper = false,
                                         compact = true,
                                         height = 175.dp
@@ -615,6 +614,7 @@ private fun LiveCreateOrJoinCards(
                 Text("Create invitation")
             }
 
+            ScanInvitation(loading, onInviteCodeChange)
             OutlinedTextField(
                 value = inviteCodeInput,
                 onValueChange = onInviteCodeChange,
@@ -716,6 +716,12 @@ private fun LiveActiveInvitationPanel(
                 }
             }
 
+            if (preview?.other == null && ClipQrCodec.isValidCode(code)) {
+                val qr = remember(code) {
+                    QrMatrixEncoder.encodeToBitmap(ClipQrCodec.encodePayload(code)).asImageBitmap()
+                }
+                Image(qr, "Invitation QR code", Modifier.size(208.dp).align(Alignment.CenterHorizontally))
+            }
             if (preview == null) {
                 Text(
                     text = "Refresh preview to inspect both frozen papers and invitation expiry.",
@@ -889,4 +895,33 @@ private fun LiveActiveInvitationPanel(
             }
         }
     }
+}
+
+@Composable
+private fun ScanInvitation(loading: Boolean, onCode: (String) -> Unit) {
+    val context = LocalContext.current
+    if (!QrScannerSupport.hasCameraFeature(context)) return
+    var error by remember { mutableStateOf<String?>(null) }
+    val scanner = rememberLauncherForActivityResult(QrScannerSupport.createContract()) { result ->
+        when (val parsed = QrScannerSupport.handleScanResult(result)) {
+            is QrScanOutcome.Scanned -> onCode(parsed.code)
+            is QrScanOutcome.InvalidPayload -> error = "Invalid invitation. Scan again or type the code."
+            QrScanOutcome.Cancelled -> Unit
+        }
+    }
+    fun scan() {
+        try {
+            scanner.launch(QrScannerSupport.buildScanOptions())
+        } catch (_: android.content.ActivityNotFoundException) {
+            error = "Scanner unavailable. Enter the code manually."
+        }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scan() else error = "Camera permission denied. Enter the code manually."
+    }
+    OutlinedButton(onClick = {
+        error = null
+        if (QrScannerSupport.hasCameraPermission(context)) scan() else permission.launch(Manifest.permission.CAMERA)
+    }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("Scan invitation QR") }
+    error?.let { Text(it, color = CliperooColors.Terracotta) }
 }

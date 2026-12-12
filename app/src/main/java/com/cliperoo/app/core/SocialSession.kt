@@ -1,5 +1,6 @@
 package com.cliperoo.app.core
 
+import com.cliperoo.app.data.SocialException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,10 @@ class SocialSession internal constructor(
             gateway.action()
         } catch (e: CancellationException) {
             throw e
+        } catch (_: SocialException.NotConfigured) {
+            status.value = status.value.copy(error = "Live social requires Firebase configuration. No demo exchange was made.")
+        } catch (_: SocialException.NetworkUnavailable) {
+            status.value = status.value.copy(error = "Network unavailable. Reconnect and try again.")
         } catch (_: Exception) {
             status.value = status.value.copy(error = failure)
         } finally {

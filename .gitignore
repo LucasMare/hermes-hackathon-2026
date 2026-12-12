@@ -9,3 +9,8 @@ app/google-services.json
 .env*
 *service-account*.json
 .DS_Store
+
+.kotlin/
+firebase-tests/node_modules/
+.firebase/
+*-debug.log

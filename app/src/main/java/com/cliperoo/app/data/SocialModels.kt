@@ -14,7 +14,7 @@ object SocialConstants {
     const val INVITE_CODE_LENGTH: Int = 16
     const val INVITE_ALPHABET: String = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     const val MAX_NAME_LENGTH: Int = 40
-    const val MAX_STICKERS_PER_PAPER: Int = 24
+    const val MAX_STICKERS_PER_PAPER: Int = 8
     const val QR_SCHEME: String = "cliperoo"
     const val QR_HOST: String = "clip"
     const val QR_VERSION: String = "1"

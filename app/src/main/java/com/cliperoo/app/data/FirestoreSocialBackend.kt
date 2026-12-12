@@ -185,49 +185,27 @@ class FirestoreSocialBackend(
         joinerSnapshot: PaperSnapshot
     ): InvitationRecord = runFirebaseCall("Failed to join CLIP invitation") {
         val inviteRef = firestore.collection(FirestorePaths.CLIP_INVITATIONS).document(code)
-        firestore.runTransaction<InvitationRecord> { tx ->
-            val doc = tx.get(inviteRef)
-            if (!doc.exists()) {
-                throw SocialException.InvitationNotFound("Invitation not found or already closed.")
-            }
-            val current = parseInvitationRecord(doc)
-            if (current.creatorUid == joinerUid) {
-                throw SocialException.SelfClipNotAllowed("You cannot CLIP with your own invitation.")
-            }
-            when (current.status) {
-                InvitationStatus.CANCELLED ->
-                    throw SocialException.InvitationCancelled("This invitation was cancelled.")
-                InvitationStatus.COMPLETED ->
-                    throw SocialException.InvitationAlreadyCompleted("This invitation has already been completed.")
-                InvitationStatus.JOINED -> {
-                    if (current.joinerUid == joinerUid) {
-                        return@runTransaction current
-                    }
-                    throw SocialException.InvitationAlreadyClaimed("Another person has already joined this invitation.")
-                }
-                InvitationStatus.OPEN -> {
-                    if (clock() >= current.expiresAtMillis) {
-                        throw SocialException.InvitationExpired("This invitation has expired.")
-                    }
-                    val participants = listOf(current.creatorUid, joinerUid)
-                    tx.update(
-                        inviteRef,
-                        mapOf<String, Any>(
-                            FirestoreFields.JOINER_UID to joinerUid,
-                            FirestoreFields.PARTICIPANT_UIDS to participants,
-                            FirestoreFields.JOINER_SNAPSHOT to snapshotToMap(joinerSnapshot),
-                            FirestoreFields.STATUS to InvitationStatus.JOINED.name
-                        )
-                    )
-                    current.copy(
-                        joinerUid = joinerUid,
-                        participantUids = participants,
-                        joinerSnapshot = joinerSnapshot.deepCopy(),
-                        status = InvitationStatus.JOINED
-                    )
-                }
-            }
-        }.await()
+        // A guest cannot read the host's Paper until the server accepts the claim.
+        // arrayUnion preserves the unknown creator UID. Rules check the exact pair and expiry.
+        try {
+            firestore.runTransaction<Unit> { tx ->
+                tx.update(inviteRef, mapOf(
+                    FirestoreFields.JOINER_UID to joinerUid,
+                    FirestoreFields.PARTICIPANT_UIDS to FieldValue.arrayUnion(joinerUid),
+                    FirestoreFields.JOINER_SNAPSHOT to snapshotToMap(joinerSnapshot),
+                    FirestoreFields.STATUS to InvitationStatus.JOINED.name
+                ))
+                Unit
+            }.await()
+        } catch (e: FirebaseFirestoreException) {
+            // A retry after a lost acknowledgement may already own the claim.
+            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+        }
+        val joined = parseInvitationRecord(inviteRef.get(Source.SERVER).await())
+        if (joined.joinerUid != joinerUid || joined.status != InvitationStatus.JOINED ||
+            joined.joinerSnapshot != joinerSnapshot || clock() >= joined.expiresAtMillis
+        ) throw SocialException.SyncFailed("This invitation cannot be joined.")
+        joined
     }
 
     override suspend fun confirmConsent(

@@ -2,6 +2,10 @@ package com.cliperoo.app.ui.components
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cliperoo.app.core.AppController
+import com.cliperoo.app.wellbeing.AndroidWellbeingGateway
+import com.cliperoo.app.wellbeing.MonitoringAvailability
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,9 +38,12 @@ import com.cliperoo.app.ui.theme.CliperooColors
 
 @Composable
 fun UsageAccessUnavailableCard(
-    onRefresh: () -> Unit,
+    controller: AppController,
     modifier: Modifier = Modifier
 ) {
+    val gateway = controller.wellbeing as? AndroidWellbeingGateway
+    val snapshot = gateway?.latestSnapshot?.collectAsStateWithLifecycle()?.value
+    val needsAccess = snapshot?.availability == MonitoringAvailability.PERMISSION_MISSING
     val context = LocalContext.current
     var showHelpDialog by remember { mutableStateOf(false) }
 
@@ -56,7 +63,7 @@ fun UsageAccessUnavailableCard(
                 color = CliperooColors.Terracotta
             )
             Text(
-                text = "Usage access is unavailable right now, so Cliperoo cannot observe selected apps. Unknown access never adds creases or strain.",
+                text = snapshot?.takeUnless { it.wellbeing.available }?.explanation ?: "Usage history is unavailable. Try checking again.",
                 style = MaterialTheme.typography.bodySmall,
                 color = CliperooColors.ForestInk
             )
@@ -64,11 +71,11 @@ fun UsageAccessUnavailableCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                if (needsAccess) OutlinedButton(
                     onClick = {
                         val opened = try {
                             context.startActivity(
-                                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                gateway?.createUsageAccessSettingsIntent() ?: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
                             )
                             true
                         } catch (_: Exception) {
@@ -85,7 +92,7 @@ fun UsageAccessUnavailableCard(
                     Text("Usage settings", color = CliperooColors.Terracotta)
                 }
                 Button(
-                    onClick = onRefresh,
+                    onClick = controller::refresh,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp),
@@ -95,7 +102,7 @@ fun UsageAccessUnavailableCard(
                     Text("Check again")
                 }
             }
-            TextButton(
+            if (needsAccess) TextButton(
                 onClick = { showHelpDialog = true },
                 modifier = Modifier.align(Alignment.End)
             ) {

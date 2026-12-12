@@ -1,6 +1,6 @@
 # Wellbeing & Behavioral Engine (`wellbeing/`)
 
-Owner: Agent 03 (`feat/wellbeing`).  
+Owner: Agent 03 (`feat/wellbeing`).
 Status: Phase 2 integration-ready on `feat/wellbeing` (rebased/merged with `origin/main` integration infrastructure). `core/`, `ui/`, `data/`, `AndroidManifest.xml`, `MainActivity.kt`, and `app/build.gradle.kts` remain untouched per `AGENTS.md` and `docs/CONTRACTS.md`.
 
 ---
@@ -55,7 +55,9 @@ All thresholds are **internal behavioral heuristics**, never user-configured dai
 
 ---
 
-## 2. How the Integration Lead Activates LIVE Wellbeing
+## 2. Original integration notes
+
+The final shell activates AndroidWellbeingGateway by default. It evaluates on resume, app selection changes and manual refresh. The optional scheduler and notification prompts remain disabled. See MVP_VERIFICATION.md for the current build commands.
 
 ### A. `AppController` & `WellbeingGateway` Compatibility
 Per `docs/CONTRACTS.md`:

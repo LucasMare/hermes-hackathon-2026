@@ -51,6 +51,27 @@ class SharedPreferencesCheckpointStore(
     @Synchronized
     override fun load(): BehavioralCheckpoint {
         val raw = prefs.getString(KEY_CHECKPOINT, null) ?: return BehavioralCheckpoint()
+        return CheckpointJson.decode(raw)
+    }
+
+    @Synchronized
+    override fun save(checkpoint: BehavioralCheckpoint) {
+        prefs.edit().putString(KEY_CHECKPOINT, CheckpointJson.encode(checkpoint)).apply()
+    }
+
+    @Synchronized
+    override fun clear() {
+        prefs.edit().remove(KEY_CHECKPOINT).apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "cliperoo_wellbeing_v1"
+        private const val KEY_CHECKPOINT = "checkpoint_json"
+    }
+}
+
+internal object CheckpointJson {
+    fun decode(raw: String): BehavioralCheckpoint {
         return try {
             val o = JSONObject(raw)
             val openingsArray = o.optJSONArray("recentOpenings") ?: JSONArray()
@@ -100,8 +121,7 @@ class SharedPreferencesCheckpointStore(
         }
     }
 
-    @Synchronized
-    override fun save(checkpoint: BehavioralCheckpoint) {
+    fun encode(checkpoint: BehavioralCheckpoint): String {
         val lastOpeningObj = JSONObject().apply {
             checkpoint.lastOpeningByPackageMs.forEach { (pkg, ts) -> put(pkg, ts) }
         }
@@ -124,12 +144,7 @@ class SharedPreferencesCheckpointStore(
             .put("dailySelectedMs", checkpoint.dailySelectedMs.coerceAtLeast(0L))
             .put("dailySelectedDateKey", checkpoint.dailySelectedDateKey ?: JSONObject.NULL)
 
-        prefs.edit().putString(KEY_CHECKPOINT, o.toString()).apply()
-    }
-
-    @Synchronized
-    override fun clear() {
-        prefs.edit().remove(KEY_CHECKPOINT).apply()
+        return o.toString()
     }
 
     private fun JSONObject.optNullableLong(key: String): Long? =
@@ -140,9 +155,4 @@ class SharedPreferencesCheckpointStore(
 
     private fun JSONObject.optNullableString(key: String): String? =
         if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null
-
-    companion object {
-        private const val PREFS_NAME = "cliperoo_wellbeing_v1"
-        private const val KEY_CHECKPOINT = "checkpoint_json"
-    }
 }

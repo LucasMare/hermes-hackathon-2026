@@ -88,7 +88,7 @@ fun HomeScreen(
                     text = if (state.selectedApps.isEmpty()) {
                         "No distracting apps selected yet"
                     } else {
-                        "Observing ${state.selectedApps.size} app${if (state.selectedApps.size == 1) "" else "s"} quietly"
+                        "${state.selectedApps.size} app${if (state.selectedApps.size == 1) "" else "s"} selected"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = CliperooColors.MutedInk
@@ -217,7 +217,7 @@ fun HomeScreen(
                 }
             }
         } else if (!state.wellbeing.available) {
-            UsageAccessUnavailableCard(onRefresh = controller::refresh)
+            UsageAccessUnavailableCard(controller)
         } else {
             Surface(
                 modifier = Modifier.fillMaxWidth(),

@@ -1,12 +1,16 @@
 # Cliperoo
-Collect memories, not screen time.
 
-Start with [START_HERE.md](START_HERE.md). This is a runnable-intended native Android starter, not a finished production app. The initial local demo deliberately has no external credentials or network dependencies at runtime. Gradle dependencies must be downloaded at first build. Generated mascot artwork is included.
+Cliperoo is an Android wellbeing app. Select the apps you want to observe. Clipper and your Paper respond to usage patterns and recover with time away. There are no daily budgets or app locks.
 
-## Quick commands (after wrapper setup)
-`./gradlew assembleDebug testDebugUnitTest`
+See [MVP verification and setup](docs/MVP_VERIFICATION.md) for the combined build, Firebase instructions, test evidence and remaining two-phone checks. [START_HERE.md](START_HERE.md) describes the original starter kit.
 
-`adb install -r app/build/outputs/apk/debug/app-debug.apk`
+## Run locally
 
-## Status
-Demo: local profile, selected apps, paper editor, signature, simulated mood and recovery, local simulated CLIP, immutable-in-content snapshots, local archive persistence. Live Android usage, Firebase accounts, QR exchange and push/local reminders are future assigned tasks. No Android build has been executed in the packaging environment. See docs/ACCEPTANCE.md.
+Use Android SDK 35 and the checked-in Gradle wrapper with a full JDK 25 for the Gradle daemon. Kotlin and Java target JVM 17.
+
+```bash
+./gradlew assembleDebug testDebugUnitTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+By default, Android usage monitoring is live. Grant Usage Access in Android settings. Social exchange is a labeled local demo unless you provide the ignored file `app/google-services.json` and configure Firebase. For the fully simulated demo, build with `-Pcliperoo.usage=DEMO -Pcliperoo.social=DEMO`.

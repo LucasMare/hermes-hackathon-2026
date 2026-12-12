@@ -27,6 +27,13 @@ import com.cliperoo.app.core.AppController
 import com.cliperoo.app.core.LocalState
 import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.appOptions
+import com.cliperoo.app.core.AppOption
+import com.cliperoo.app.wellbeing.AndroidWellbeingGateway
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import com.cliperoo.app.ui.components.UsageAccessUnavailableCard
 import com.cliperoo.app.ui.theme.CliperooColors
 
@@ -36,6 +43,15 @@ fun AppsScreen(
     controller: AppController,
     modifier: Modifier = Modifier
 ) {
+    val gateway = controller.wellbeing as? AndroidWellbeingGateway
+    var options by remember(gateway) { mutableStateOf(if (gateway == null) appOptions else emptyList()) }
+    LaunchedEffect(gateway) {
+        if (gateway != null) {
+            val catalog = gateway.loadSelectableAppsAsync(state.selectedApps)
+            options = catalog.apps.filter { it.isInstalled || it.packageName in state.selectedApps }
+                .map { AppOption(it.packageName, if (it.isInstalled) it.displayName else "${it.displayName} (unavailable)") }
+        }
+    }
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -79,7 +95,7 @@ fun AppsScreen(
 
         // Live permission / availability notice (never silently fakes available)
         if (controller.wellbeing.mode == Mode.LIVE && !state.wellbeing.available) {
-            UsageAccessUnavailableCard(onRefresh = controller::refresh)
+            UsageAccessUnavailableCard(controller)
         } else if (controller.wellbeing.mode == Mode.DEMO) {
             Text(
                 text = "DEMO • Selection is saved locally. Use the Home demo controls to test creases and recovery.",
@@ -89,13 +105,13 @@ fun AppsScreen(
         }
 
         Text(
-            text = "${state.selectedApps.size} of ${appOptions.size} apps observed",
+            text = "${state.selectedApps.size} of ${options.size} apps selected",
             style = MaterialTheme.typography.labelLarge,
             color = CliperooColors.MutedInk
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            appOptions.forEach { app ->
+            options.forEach { app ->
                 val checked = app.id in state.selectedApps
                 val monogramBg = when (app.name) {
                     "Instagram" -> Color(0xFFF3DDD6)

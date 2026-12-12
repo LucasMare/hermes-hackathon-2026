@@ -100,7 +100,7 @@ fun OnboardingScreen(
                 }
             }
             TextButton(
-                onClick = onFinish,
+                onClick = if (isLiveSocial && socialStatus.signedIn) onLiveSaveAndFinish else onFinish,
                 enabled = !socialStatus.loading
             ) {
                 Text("Skip to desk", color = CliperooColors.MutedInk)

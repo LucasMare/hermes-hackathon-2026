@@ -248,15 +248,22 @@ fun PaperSheet(
 
         // Clipper mascot clipped near top-end of the paper
         if (showClipper) {
-            ClipperMascot(
-                mood = wellbeing.mood,
-                available = wellbeing.available,
-                size = clipperSize,
-                showAura = !compact,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = if (compact) 6.dp else 10.dp)
-            )
+            Box(Modifier.align(Alignment.TopEnd).padding(end = if (compact) 6.dp else 10.dp)) {
+                ClipperMascot(
+                    mood = wellbeing.mood,
+                    available = wellbeing.available,
+                    size = clipperSize,
+                    showAura = !compact
+                )
+                signatureId?.let { id ->
+                    stickerCatalog[id]?.let { emoji ->
+                        DieCutStickerBadge(
+                            emoji, "Clipper’s ${stickerLabel(id)} seal", -8f,
+                            26.dp, 14f, false, 1f, null, Modifier.align(Alignment.BottomEnd)
+                        )
+                    }
+                }
+            }
         }
     }
 }

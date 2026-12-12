@@ -8,14 +8,23 @@ class LocalJsonStore(context: Context) : LocalStore {
     private val prefs = context.getSharedPreferences("cliperoo_local_v1", Context.MODE_PRIVATE)
     override fun load(): LocalState {
         val raw = prefs.getString("state", null) ?: return LocalState()
+        return LocalStateJson.decode(raw)
+    }
+    override fun save(state: LocalState) {
+        prefs.edit().putString("state", LocalStateJson.encode(state)).apply()
+    }
+}
+
+internal object LocalStateJson {
+    fun decode(raw: String): LocalState {
         return try {
             val o = JSONObject(raw)
             LocalState(profile(o.getJSONObject("profile")), list(o.getJSONArray("apps")) { it as String }.toSet(), WellbeingState(o.optInt("strain").coerceIn(0,100), o.optBoolean("available",true)), list(o.getJSONArray("archive")) { event(it as JSONObject) })
         } catch (_: Exception) { LocalState() }
     }
-    override fun save(state: LocalState) {
+    fun encode(state: LocalState): String {
         val o = JSONObject().put("profile", profileJson(state.profile)).put("apps", JSONArray(state.selectedApps.toList())).put("strain",state.wellbeing.strain).put("available",state.wellbeing.available).put("archive", JSONArray(state.archive.map { eventJson(it) }))
-        prefs.edit().putString("state", o.toString()).apply()
+        return o.toString()
     }
     private fun <T> list(a: JSONArray, f: (Any) -> T): List<T> = (0 until a.length()).map { f(a.get(it)) }
     private fun paperJson(p: Paper) = JSONObject().put("style",p.style).put("stickers",JSONArray(p.stickers.map { JSONObject().put("id",it.id).put("x",it.x.toDouble()).put("y",it.y.toDouble()).put("rotation",it.rotation.toDouble()) }))
