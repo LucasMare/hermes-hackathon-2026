@@ -216,7 +216,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                 }
             ) { padding ->
                 val notebook = activeTab == CliperooTab.HOME
-                Box(Modifier.fillMaxSize().then(if (notebook) Modifier.woodDesk() else Modifier).padding(padding),
+                val cabinet = activeTab == CliperooTab.ARCHIVE
+                Box(Modifier.fillMaxSize().then(if (notebook || cabinet) Modifier.woodDesk() else Modifier).padding(padding),
                     contentAlignment = Alignment.TopCenter) {
                     if (notebook) {
                         HomeScreen(state, draft, socialStatus, controller, onSignIn = ::signInAndLoadArchive,
@@ -270,23 +271,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     controller = controller,
                                     onOpenArchive = { requestTabChange(CliperooTab.ARCHIVE) }
                                 )
-                                CliperooTab.ARCHIVE -> ArchiveScreen(
-                                    state = state,
-                                    socialMode = controller.social.mode,
-                                    socialStatus = socialStatus,
-                                    onSignIn = ::signInAndLoadArchive,
-                                    onRefreshArchive = {
-                                        scope.launch {
-                                            if (!controller.session.state.value.signedIn) {
-                                                controller.session.signIn()
-                                            }
-                                            if (controller.session.state.value.signedIn) {
-                                                controller.session.refreshArchive()
-                                            }
-                                        }
-                                    },
-                                    onOpenClip = { requestTabChange(CliperooTab.CLIP) }
-                                )
+                                CliperooTab.ARCHIVE -> Unit
                                 CliperooTab.DEVELOPER -> DeveloperTools(controller) { requestTabChange(CliperooTab.APPS) }
                                 CliperooTab.APPS -> AppsScreen(
                                     onDeveloper = { requestTabChange(CliperooTab.DEVELOPER) },
