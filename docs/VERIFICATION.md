@@ -1,3 +1,5 @@
+> **Combined build** — See [MVP verification and Firebase setup](MVP_VERIFICATION.md) for current results. The notes below record earlier checkpoints.
+
 # Packaging verification
 Android SDK, Gradle and dependency downloads were unavailable in the packaging environment. APK compilation and device tests are not verified; no APK or Gradle wrapper binary included. Bootstrap scripts are supplied. The lead must run the full build and acceptance gates before assigning parallel development.
 

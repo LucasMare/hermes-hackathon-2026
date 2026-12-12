@@ -1,2 +1,7 @@
-# Placeholder art
-Four original generated raster mascot expressions are included in app/src/main/res/drawable-nodpi: clipper_happy.png, clipper_restless.png, clipper_frustrated.png, clipper_exhausted.png. Cropped from a generated transparent sprite sheet. Use these as placeholders; no external assets required. The paper textures are Compose colors and drawn creases; stickers are system emoji. Keep the mascot distinct from Microsoft's Clippy. Design agent may polish the look while retaining consistent expressive states.
+# Cliperoo artwork
+
+The Plastic and Wooden Clipper sprites come from the supplied `CliperooAssets.zip`. Each material has happy, restless, frustrated and exhausted expressions. All eight sprites share one crop on their original 1728 × 2304 canvas so the expressions stay aligned when they change. Android ships 288 × 384 transparent WebP versions in `drawable-nodpi`. Together they occupy 201,242 bytes. Keep the source ZIP and layout references outside the app resources.
+
+Tap Clipper on My Paper to switch materials. Plastic is the default. The selection is stored on the device and applies to the Paper editor, the color preview and the next Living Clipper appearance. The mood comes from the existing wellbeing state. Archived and peer Papers use the static Plastic artwork because material is a local appearance preference.
+
+Keep the Paper itself as a Compose surface and Archive folders as an interactive, searchable list. The supplied layout sketches serve as references for placement and spacing.

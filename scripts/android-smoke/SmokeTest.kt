@@ -1,0 +1,307 @@
+package com.cliperoo.app
+
+import androidx.activity.compose.setContent
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import com.cliperoo.app.data.*
+import androidx.compose.ui.test.*
+import androidx.work.Configuration
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+
+// Robolectric does not run AndroidX Startup's WorkManager provider.
+class TestApp : Application(), Configuration.Provider {
+    override val workManagerConfiguration get() = Configuration.Builder().build()
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = TestApp::class, sdk = [34], qualifiers = "w412dp-h900dp")
+@LooperMode(LooperMode.Mode.PAUSED)
+class SmokeTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun click(label: String) {
+        val node = ui.onAllNodes(hasText(label) and hasClickAction()).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        ui.waitForIdle()
+    }
+
+    @Test fun clipperMaterialTogglesOnMyPaperAndSurvivesRecreation() {
+        click("Continue to My Paper")
+        val app = ui.activity.applicationContext
+        val before = LocalJsonStore(app).load()
+        ui.onNode(hasContentDescription("Plastic Clipper", substring = true) and hasClickAction()).performClick()
+        click("Wooden Clipper")
+        ui.onNodeWithContentDescription("Wooden Clipper", substring = true).assertExists()
+        ui.activityRule.scenario.recreate()
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Wooden Clipper", substring = true).assertExists()
+        ui.onNode(hasContentDescription("Wooden Clipper", substring = true) and hasClickAction()).performClick()
+        click("Plastic Clipper")
+        ui.onNodeWithContentDescription("Plastic Clipper", substring = true).assertExists()
+        val after = LocalJsonStore(app).load()
+        org.junit.Assert.assertEquals(before.profile.paper, after.profile.paper)
+        org.junit.Assert.assertEquals(before.wellbeing.strain, after.wellbeing.strain)
+    }
+
+    @Test fun integratedNavigationAndRestart() {
+        screenshot("onboarding")
+        click("Continue to My Paper")
+        val app = ui.activity.applicationContext
+        if (BuildConfig.SOCIAL_MODE == "LIVE") {
+            click("Clip-it")
+            ui.waitUntil(5000) { ui.onAllNodesWithText("requires Firebase configuration", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Preview demo CLIP").assertDoesNotExist()
+            return
+        }
+        click("Settings")
+        screenshot("settings")
+        click("Developer tools")
+        click("Wellbeing")
+        click("Notifications")
+        ui.onNodeWithText("Developer • Test notification").assertExists()
+        click("Back to Settings")
+        click("Done")
+        val uid = LocalJsonStore(app).load().profile.id
+        val source = sample()
+        val path = File(app.cacheDir, "cliperoo-test-photo.png")
+        path.outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val privateLibrary = StickerLibrary(app, uid)
+        val legacy = compressCut(source, Crop(cut = Cut.Circle))
+        privateLibrary.save(listOf(legacy))
+        fun importPhoto(shape: String) {
+            click("Add photo")
+            val activity = org.robolectric.Shadows.shadowOf(ui.activity)
+            val requested = checkNotNull(activity.nextStartedActivityForResult)
+            ui.runOnUiThread {
+                activity.receiveResult(requested.intent, android.app.Activity.RESULT_OK,
+                    android.content.Intent().setData(android.net.Uri.fromFile(path)))
+            }
+            ui.waitUntil(5000) { ui.onAllNodesWithText("Sticker Studio").fetchSemanticsNodes().isNotEmpty() }
+            click(shape)
+            click("Place on Paper")
+            ui.waitUntil(5000) { ui.onAllNodesWithText("Sticker Studio").fetchSemanticsNodes().isEmpty() }
+        }
+        val sheet = ui.onNode(hasContentDescription(" paper", substring = true) and hasClickAction())
+        val originalBounds = sheet.fetchSemanticsNode().boundsInRoot
+        fun enterEditing() {
+            sheet.performTouchInput { click(center) }
+            ui.waitForIdle()
+            check(sheet.fetchSemanticsNode().boundsInRoot == originalBounds)
+        }
+        enterEditing()
+        click("Collapse")
+        check(sheet.fetchSemanticsNode().boundsInRoot == originalBounds)
+        click("Tools")
+        ui.onNodeWithText("Saved and collected stickers").assertDoesNotExist()
+        ui.onNodeWithText("Across").assertDoesNotExist()
+        importPhoto("Heart")
+        val photo = ui.onNode(hasContentDescription("Photo sticker") and hasClickAction())
+        ui.onNodeWithText("Tools").assertExists()
+        check(sheet.fetchSemanticsNode().boundsInRoot == originalBounds)
+        photo.performTouchInput {
+            val origin = center
+            down(0, origin - androidx.compose.ui.geometry.Offset(12f, 0f))
+            down(1, origin + androidx.compose.ui.geometry.Offset(12f, 0f))
+            updatePointerTo(0, origin - androidx.compose.ui.geometry.Offset(24f, 24f))
+            updatePointerTo(1, origin + androidx.compose.ui.geometry.Offset(24f, 24f))
+            move()
+            up(1)
+            up(0)
+        }
+        click("Tools")
+        click("Paper design")
+        click("Grid")
+        click("Done")
+        click("Custom color")
+        click("Apply")
+        check(LocalJsonStore(app).load().profile.paper.baseColor == null)
+        click("Archive")
+        val leaveDialog = hasAnyAncestor(isDialog())
+        ui.onNode(hasText("Cancel") and hasClickAction() and leaveDialog).performClick()
+        ui.onNodeWithText("Save Paper changes?").assertDoesNotExist()
+        ui.onNodeWithText("Save").assertExists()
+        click("Archive")
+        click("Don’t save")
+        click("My Paper")
+        check(LocalJsonStore(app).load().profile.paper.photos.isEmpty())
+        check(LocalJsonStore(app).load().profile.paper.style == "cream")
+        check(privateLibrary.load() == listOf(legacy))
+        ui.activityRule.scenario.recreate()
+        ui.waitForIdle()
+        enterEditing()
+        importPhoto("Heart")
+        val placed = ui.onNode(hasContentDescription("Photo sticker") and hasClickAction())
+        placed.performTouchInput {
+            val origin = center
+            down(0, origin - androidx.compose.ui.geometry.Offset(12f, 0f))
+            down(1, origin + androidx.compose.ui.geometry.Offset(12f, 0f))
+            updatePointerTo(0, origin - androidx.compose.ui.geometry.Offset(24f, 24f))
+            updatePointerTo(1, origin + androidx.compose.ui.geometry.Offset(24f, 24f))
+            move()
+            up(1)
+            up(0)
+        }
+        click("Tools")
+        importPhoto("Star")
+        click("Tools")
+        click("Paper design")
+        click("Dotted")
+        click("Done")
+        click("Custom color")
+        click("Apply")
+        click("Save")
+        val edited = LocalJsonStore(app).load().profile.paper
+        check(edited.style == "dotted" && edited.baseColor != null && edited.photos.size == 2)
+        check(edited.photos.first().scale > 1f && kotlin.math.abs(edited.photos.first().rotation) > 20f)
+        screenshot("my-paper")
+        click("Clip-it")
+        ui.onNodeWithText("Sticker to share", substring = true).assertDoesNotExist()
+        click("Preview demo CLIP")
+        ui.onNodeWithText("You are offering").assertDoesNotExist()
+        ui.onNodeWithText("Inspect my frozen Paper").assertExists()
+        screenshot("peer-preview")
+        click("Confirm exchange")
+        click("Open Archive")
+        screenshot("folders")
+        ui.onNode(hasSetTextAction()).performTextReplacement("no match")
+        ui.onNodeWithText("No folders match your search.").assertExists()
+        ui.onNode(hasSetTextAction()).performTextReplacement("FRIEND")
+        click("1 memory")
+        screenshot("open-folder")
+        ui.activityRule.scenario.recreate()
+        ui.waitForIdle()
+        ui.onNodeWithText("All folders").assertExists()
+        click("My Paper")
+        ui.activityRule.scenario.close()
+        androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use {
+            ui.waitForIdle()
+            ui.onNodeWithText("Clip-it").assertExists()
+            val frozen = LocalJsonStore(app).load().archive.single().own
+            check(frozen.paper == edited && frozen.signature == com.cliperoo.app.core.NO_LEGACY_SEAL)
+            check(frozen.gift == null)
+        }
+    }
+
+    private fun sample() = android.graphics.BitmapFactory.decodeResource(ui.activity.resources, R.drawable.clipper_plastic_happy)
+
+    @Test fun visualFixtures() {
+        if (BuildConfig.SOCIAL_MODE == "LIVE") return
+        val app = ui.activity.applicationContext
+        val pm = org.robolectric.Shadows.shadowOf(app.packageManager)
+        pm.setSystemFeature(android.content.pm.PackageManager.FEATURE_NFC, true)
+        pm.setSystemFeature(android.content.pm.PackageManager.FEATURE_NFC_HOST_CARD_EMULATION, true)
+        org.robolectric.shadows.ShadowNfcAdapter.setNfcHardwareExists(true)
+        val radio = org.robolectric.Shadows.shadowOf(android.nfc.NfcAdapter.getDefaultAdapter(app))
+        radio.setEnabled(true)
+        val cloud = InMemoryFirebaseStore()
+        val store = LocalJsonStore(app)
+        val seeded = store.load()
+        store.save(seeded.copy(wellbeing = com.cliperoo.app.core.WellbeingState(88)))
+        val host = com.cliperoo.app.core.AppController(store, com.cliperoo.app.wellbeing.DemoWellbeing(),
+            FirebaseSocialGateway(InMemorySocialBackend(cloud)))
+        ui.runOnUiThread { ui.activity.setContent { com.cliperoo.app.ui.CliperooApp(host) } }
+        click("Continue to My Paper")
+        screenshot("degraded-paper")
+        click("Clip-it")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Host invitation").fetchSemanticsNodes().isNotEmpty() }
+        org.robolectric.Shadows.shadowOf(ui.activity.application).grantPermissions(
+            android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
+        val adapter = app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter
+        org.robolectric.Shadows.shadowOf(adapter).setState(android.bluetooth.BluetoothAdapter.STATE_OFF)
+        click("Join by Bluetooth")
+        ui.onNodeWithText("Turn on Bluetooth and try again.").assertExists()
+        ui.onNodeWithText("Stop Bluetooth").assertDoesNotExist()
+        click("Host invitation")
+        ui.waitUntil(5000) { host.session.state.value.preview != null }
+        click("Cancel invitation")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Invitation canceled.").fetchSemanticsNodes().isNotEmpty() }
+        click("My Paper")
+        ui.onNodeWithText("Invitation canceled.").assertDoesNotExist()
+        click("Archive")
+        ui.onNodeWithText("Invitation canceled.").assertDoesNotExist()
+        click("Let’s CLIP together")
+        ui.onNodeWithText("Invitation canceled.").assertDoesNotExist()
+        ui.onNodeWithText("Host invitation").assertExists()
+        screenshot("nfc-roles")
+        click("Join by NFC")
+        check(radio.isInReaderMode)
+        click("Stop reading")
+        check(!radio.isInReaderMode)
+        click("Host invitation")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Ready for a tap").fetchSemanticsNodes().isNotEmpty() }
+        val token = com.cliperoo.app.nfc.ClipHostService.foregroundInvite
+        check(token?.code == host.session.state.value.code && token != null)
+        check(!radio.isInReaderMode)
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        check(com.cliperoo.app.nfc.ClipHostService.foregroundInvite == null)
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        ui.waitForIdle()
+        check(com.cliperoo.app.nfc.ClipHostService.foregroundInvite == token)
+        screenshot("nfc-invitation")
+        ui.onNodeWithText("Show QR and invitation code").assertDoesNotExist()
+        val service = org.robolectric.Robolectric.buildService(com.cliperoo.app.nfc.ClipHostService::class.java).create()
+        val command = com.cliperoo.app.nfc.ClipApdu.select
+        val code = checkNotNull(com.cliperoo.app.nfc.ClipApdu.decode(service.get().processCommandApdu(command, null)))
+        val guest = FirebaseSocialGateway(InMemorySocialBackend(cloud))
+        kotlinx.coroutines.runBlocking {
+            val peer = guest.signIn(com.cliperoo.app.core.Profile(name = "Iris", paper = com.cliperoo.app.core.Paper(
+                stickers = listOf(com.cliperoo.app.core.Sticker("star", .4f, .4f)))))
+            guest.joinInvitation(code, peer, com.cliperoo.app.core.PaperFinish.CREASED, com.cliperoo.app.core.ClipStickerOffer())
+            guest.updateOffer(guest.preview(code),
+                com.cliperoo.app.core.StickerGift(com.cliperoo.app.core.StickerGift.Kind.STICKER, 0))
+        }
+        ui.waitUntil(5000) { host.session.state.value.preview?.other?.gift != null }
+        ui.onNodeWithText("Iris").assertExists()
+        check(com.cliperoo.app.nfc.ClipApdu.decode(service.get().processCommandApdu(command, null)) == null)
+        click("Confirm exchange")
+        kotlinx.coroutines.runBlocking {
+            ui.waitUntil(5000) { host.session.state.value.preview?.ownConfirmed == true }
+            guest.confirm(guest.preview(code))
+        }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Filed with Iris").fetchSemanticsNodes().isNotEmpty() }
+        check(host.state.value.archive.single().other.finish == com.cliperoo.app.core.PaperFinish.CREASED)
+        click("My Paper")
+        val sheet = ui.onNode(hasContentDescription(" paper", substring = true) and hasClickAction())
+        sheet.performTouchInput { click(center) }
+        click("Received stickers")
+        click("Place ⭐ Lucky Star")
+        check(host.paperDraft.value?.paper?.stickers?.single()?.id == "star")
+        ui.onNodeWithText("Tools").assertExists()
+        click("Tools")
+        click("Remove selected sticker")
+        check(host.paperDraft.value?.paper?.stickers?.isEmpty() == true)
+        click("Received stickers")
+        ui.onNodeWithText("Place ⭐ Lucky Star").assertExists()
+        click("Close")
+        service.destroy()
+        val source = sample()
+        ui.runOnUiThread { ui.activity.setContent {
+            com.cliperoo.app.ui.theme.CliperooTheme {
+                com.cliperoo.app.ui.screens.CropDialog(source, false, "", {}, {})
+            }
+        } }
+        click("Heart")
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        screenshot("sticker-studio", dialog.window!!.decorView)
+    }
+
+    private fun screenshot(name: String, view: android.view.View = ui.activity.window.decorView) {
+        ui.waitForIdle()
+        ui.runOnIdle {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            File("build/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+}
