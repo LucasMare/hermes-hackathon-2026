@@ -189,7 +189,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                         when (tab) {
                                             CliperooTab.HOME -> PaperInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.PAPER -> PaperInkIcon(tint = iconTint, filled = selected)
-                                            CliperooTab.CLIP -> ClipInkIcon(tint = iconTint, filled = selected)
+                                            CliperooTab.CLIP -> ClipInkIcon(tint = CliperooColors.SageDeep, size = 30.dp, filled = true)
                                             CliperooTab.ARCHIVE -> ArchiveInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.APPS -> AppsInkIcon(tint = iconTint, filled = selected)
                                         }
@@ -240,13 +240,8 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                         )
                     }
 
-                    AnimatedContent(
-                        targetState = activeTab,
-                        transitionSpec = {
-                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-                        },
-                        label = "tabContent"
-                    ) { tab ->
+                    key(activeTab) {
+                        val tab = activeTab
                         when (tab) {
                             CliperooTab.HOME -> HomeScreen(
                                 state = state,

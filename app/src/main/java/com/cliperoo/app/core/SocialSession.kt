@@ -84,6 +84,10 @@ class SocialSession internal constructor(
         status.value = status.value.copy(code = code, preview = null)
     }
 
+    fun leaveCompleted() {
+        if (status.value.completed) status.value = SocialStatus(signedIn = status.value.signedIn)
+    }
+
     suspend fun cancel() = runAction("Could not cancel this invitation.") {
         val code = checkNotNull(status.value.code)
         val live = this as ObservableConsentGateway

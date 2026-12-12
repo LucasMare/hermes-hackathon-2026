@@ -1,814 +1,205 @@
 package com.cliperoo.app.ui.screens
 
 import android.Manifest
+import android.view.HapticFeedbackConstants
+import android.view.SoundEffectConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
-import com.cliperoo.app.data.ClipQrCodec
-import com.cliperoo.app.data.QrMatrixEncoder
-import com.cliperoo.app.data.QrScanOutcome
-import com.cliperoo.app.data.QrScannerSupport
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.cliperoo.app.core.AppController
-import com.cliperoo.app.core.ClipEvent
-import com.cliperoo.app.core.ConsentPreview
-import com.cliperoo.app.core.LocalState
-import com.cliperoo.app.core.Mode
-import com.cliperoo.app.data.DemoSocial
-import com.cliperoo.app.core.SocialStatus
-import com.cliperoo.app.core.WellbeingState
-import com.cliperoo.app.core.stickerCatalog
-import com.cliperoo.app.ui.components.ClipInkIcon
-import com.cliperoo.app.ui.components.LiveSignInGateCard
-import com.cliperoo.app.ui.components.PaperSheet
-import com.cliperoo.app.ui.components.SocialErrorBanner
+import androidx.compose.ui.window.Dialog
+import com.cliperoo.app.core.*
+import com.cliperoo.app.data.*
+import com.cliperoo.app.nfc.NfcSession
+import com.cliperoo.app.ui.components.*
 import com.cliperoo.app.ui.theme.CliperooColors
-import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
-import com.cliperoo.app.ui.theme.stickerLabel
 import kotlinx.coroutines.launch
-import java.text.DateFormat
-import java.util.Date
-
-private enum class DemoClipStage { READY, CONSENT, COMPLETED }
 
 @Composable
-fun ClipScreen(
-    state: LocalState,
-    socialStatus: SocialStatus,
-    controller: AppController,
-    hasUnsavedLiveChanges: Boolean,
-    onSaveProfile: () -> Unit,
-    onOpenArchive: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Let's CLIP",
-                style = MaterialTheme.typography.headlineSmall,
-                color = CliperooColors.ForestInk
-            )
-            Text(
-                text = "Two people, one shared moment. Exchange a copy of your signature seals and preserve both papers as frozen snapshots.",
-                style = MaterialTheme.typography.bodySmall,
-                color = CliperooColors.MutedInk
-            )
-        }
-
-        // Privacy guarantee card
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = CliperooColors.DeskSurfaceElevated,
-            border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-        ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.size(34.dp),
-                    shape = CircleShape,
-                    color = CliperooColors.SageSoft
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        ClipInkIcon(tint = CliperooColors.SageDeep, size = 18.dp)
-                    }
-                }
-                Text(
-                    text = "Joining shares a frozen preview of your Paper, folds, name and seal with your partner. Both of you choose whether to save it. App activity stays on your phone.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CliperooColors.MutedInk
-                )
-            }
-        }
-
+fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppController,
+               hasUnsavedLiveChanges: Boolean, onSaveProfile: () -> Unit, onOpenArchive: () -> Unit,
+               modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Let’s CLIP", style = MaterialTheme.typography.headlineLarge)
         if (controller.social.mode == Mode.DEMO) {
-            DemoClipSection(
-                state = state,
-                controller = controller,
-                onOpenArchive = onOpenArchive
-            )
+            var frozen by remember { mutableStateOf<PaperSnapshot?>(null) }
+            var saved by rememberSaveable { mutableStateOf(false) }
+            val friend = remember { DemoSocial.friend.snapshot(PaperFinish.FOLDED) }
+            when {
+                saved -> Filed(friend, onOpenArchive)
+                frozen != null -> PeerConsent(frozen!!, friend, false, false, true, {
+                    val approved = frozen ?: return@PeerConsent
+                    scope.launch { controller.demoClip(approved, friend); saved = true }
+                }, { frozen = null })
+                else -> {
+                    Text("Local demo with a simulated friend.", style = MaterialTheme.typography.labelLarge)
+                    SharingNote()
+                    Button(onClick = { frozen = state.profile.snapshot(PaperFinish.from(state.wellbeing)) }) {
+                        Text("Preview demo CLIP")
+                    }
+                }
+            }
         } else {
-            LiveClipSection(
-                socialStatus = socialStatus,
-                controller = controller,
-                hasUnsavedLiveChanges = hasUnsavedLiveChanges,
-                onSaveProfile = onSaveProfile,
-                onOpenArchive = onOpenArchive
-            )
-        }
-    }
-}
-
-@Composable
-private fun DemoClipSection(
-    state: LocalState,
-    controller: AppController,
-    onOpenArchive: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    var stage by remember { mutableStateOf(DemoClipStage.READY) }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var lastEvent by remember { mutableStateOf<ClipEvent?>(null) }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = CliperooColors.TerracottaWash,
-        border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.3f))
-    ) {
-        Text(
-            text = "DEMO EXCHANGE • Simulated local friend. No invitation or memory leaves this device.",
-            style = MaterialTheme.typography.labelSmall,
-            color = CliperooColors.Terracotta,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-        )
-    }
-
-    AnimatedContent(
-        targetState = stage,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
-        label = "clipRitualStage"
-    ) { currentStage ->
-        when (currentStage) {
-            DemoClipStage.READY -> {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(
-                        text = "Your sheet ready to share",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CliperooColors.ForestInk
-                    )
-                    PaperSheet(
-                        paper = state.profile.paper,
-                        wellbeing = WellbeingState(),
-                        signatureId = state.profile.signature,
-                        ownerName = state.profile.name.ifBlank { "You" },
-                        showClipper = true,
-                        height = 250.dp
-                    )
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = CliperooColors.DeskSurface,
-                        border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Offering your ${stickerLabel(state.profile.signature)} seal ${(stickerCatalog[state.profile.signature] ?: "Photo")}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = CliperooColors.ForestInk
-                            )
-                            Text(
-                                text = "Start a demo CLIP to preview both papers side-by-side before confirming.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CliperooColors.MutedInk,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            errorMessage = null
-                            stage = DemoClipStage.CONSENT
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary)
-                    ) {
-                        Text("Preview demo CLIP with a friend")
-                    }
+            if (socialStatus.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (socialStatus.error != null) Text(socialStatus.error, color = CliperooColors.Terracotta)
+            if (!socialStatus.signedIn) {
+                Button(enabled = !socialStatus.loading, onClick = {
+                    scope.launch { controller.session.signIn(); if (controller.session.state.value.signedIn) controller.session.refreshArchive() }
+                }) { Text("Sign in for live CLIP") }
+                return@Column
+            }
+            if (socialStatus.completed) {
+                socialStatus.preview?.other?.let { peer ->
+                    Filed(peer) { controller.session.leaveCompleted(); onOpenArchive() }
                 }
+                TextButton(onClick = controller.session::leaveCompleted) { Text("New exchange") }
+                return@Column
             }
-
-            DemoClipStage.CONSENT -> {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = CliperooColors.DeskSurfaceElevated,
-                        border = BorderStroke(1.dp, CliperooColors.SagePrimary.copy(alpha = 0.4f))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "Two-paper consent preview (Demo)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = CliperooColors.ForestInk
-                            )
-                            Text(
-                                text = "Both participants inspect the exact frozen sheets before exchanging seals:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = CliperooColors.MutedInk
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = state.profile.name.ifBlank { "Your paper" },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = CliperooColors.ForestInk
-                                    )
-                                    PaperSheet(
-                                        paper = state.profile.paper,
-                                        wellbeing = WellbeingState(),
-                                        signatureId = state.profile.signature,
-                                        showClipper = false,
-                                        compact = true,
-                                        height = 175.dp
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = "Demo friend",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = CliperooColors.ForestInk
-                                    )
-                                    PaperSheet(
-                                        paper = DemoSocial.friend.paper,
-                                        wellbeing = WellbeingState(),
-                                        signatureId = DemoSocial.friend.signature,
-                                        showClipper = false,
-                                        compact = true,
-                                        height = 175.dp
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "Exchange: ${(stickerCatalog[state.profile.signature] ?: "Photo")} ⇄ 🐈",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = CliperooColors.SageDeep,
-                                modifier = Modifier.align(Alignment.CenterHorizontally)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { if (!isLoading) stage = DemoClipStage.READY },
-                            enabled = !isLoading,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                        ) {
-                            Text("Cancel", color = CliperooColors.ForestInk)
-                        }
-                        Button(
-                            onClick = {
-                                if (isLoading) return@Button
-                                isLoading = true
-                                errorMessage = null
-                                scope.launch {
-                                    try {
-                                        val beforeCount = controller.state.value.archive.size
-                                        controller.demoClip()
-                                        val updated = controller.state.value.archive
-                                        lastEvent = if (updated.size > beforeCount) updated.firstOrNull() else null
-                                        stage = DemoClipStage.COMPLETED
-                                    } catch (e: Exception) {
-                                        errorMessage = e.message ?: "Demo exchange could not be completed."
-                                    } finally {
-                                        isLoading = false
-                                    }
-                                }
-                            },
-                            enabled = !isLoading,
-                            modifier = Modifier
-                                .weight(1.5f)
-                                .heightIn(min = 50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary)
-                        ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = CliperooColors.DeskSurfaceElevated
-                                )
-                            } else {
-                                Text("Confirm & CLIP")
-                            }
-                        }
-                    }
-                }
-            }
-
-            DemoClipStage.COMPLETED -> {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = CliperooColors.DeskSurfaceElevated,
-                    border = BorderStroke(1.5.dp, CliperooColors.SagePrimary.copy(alpha = 0.5f)),
-                    shadowElevation = 3.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        val otherSig = lastEvent?.other?.signature ?: "cat"
-                        Text(
-                            text = "${(stickerCatalog[state.profile.signature] ?: "Photo")}  ⇄  ${(stickerCatalog[otherSig] ?: "Photo")}",
-                            fontSize = 30.sp
-                        )
-                        Text(
-                            text = "Demo memory preserved!",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = CliperooColors.ForestInk
-                        )
-                        Text(
-                            text = "Both papers are now frozen in your Archive. You can keep editing your live sheet anytime without touching this snapshot.",
-                            style = HandwrittenNoteStyle,
-                            color = CliperooColors.MutedInk,
-                            textAlign = TextAlign.Center
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { stage = DemoClipStage.READY },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                            ) {
-                                Text("Done", color = CliperooColors.ForestInk)
-                            }
-                            Button(
-                                onClick = onOpenArchive,
-                                modifier = Modifier
-                                    .weight(1.4f)
-                                    .heightIn(min = 48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary)
-                            ) {
-                                Text("View Archive")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (errorMessage != null) {
-        SocialErrorBanner(error = errorMessage.orEmpty())
-    }
-}
-
-@Composable
-private fun LiveClipSection(
-    socialStatus: SocialStatus,
-    controller: AppController,
-    hasUnsavedLiveChanges: Boolean,
-    onSaveProfile: () -> Unit,
-    onOpenArchive: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
-    var inviteCodeInput by rememberSaveable { mutableStateOf("") }
-    var showSwitchInvite by rememberSaveable { mutableStateOf(false) }
-    var copiedNotice by remember { mutableStateOf(false) }
-
-    if (socialStatus.loading) {
-        LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth(),
-            color = CliperooColors.SagePrimary,
-            trackColor = CliperooColors.SageSoft
-        )
-    }
-
-    if (!socialStatus.signedIn) {
-        LiveSignInGateCard(
-            status = socialStatus,
-            actionLabel = "Sign in for live CLIP",
-            description = "Sign in with your live account before creating or joining an invitation.",
-            onSignIn = {
-                scope.launch {
-                    controller.session.signIn()
-                    if (controller.session.state.value.signedIn) {
-                        controller.session.refreshArchive()
-                    }
-                }
-            }
-        )
-        return
-    }
-
-    if (socialStatus.error != null) {
-        SocialErrorBanner(error = socialStatus.error)
-    }
-
-    if (hasUnsavedLiveChanges) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = CliperooColors.TerracottaWash,
-            border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.35f))
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "You have unsaved live paper edits. Save them before starting an invite if you want them in this snapshot.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CliperooColors.ForestInk
-                )
-                OutlinedButton(
-                    onClick = onSaveProfile,
-                    enabled = !socialStatus.loading,
-                    modifier = Modifier.heightIn(min = 44.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, CliperooColors.Terracotta.copy(alpha = 0.5f))
-                ) {
-                    Text("Save live profile now", color = CliperooColors.Terracotta)
-                }
-            }
-        }
-    }
-
-    val activeCode = socialStatus.code
-    if (activeCode == null || showSwitchInvite) {
-        LiveCreateOrJoinCards(
-            inviteCodeInput = inviteCodeInput,
-            onInviteCodeChange = { inviteCodeInput = it },
-            loading = socialStatus.loading,
-            showCancelSwitch = activeCode != null && showSwitchInvite,
-            onCancelSwitch = { showSwitchInvite = false },
-            onCreate = {
-                copiedNotice = false
-                showSwitchInvite = false
-                scope.launch { controller.session.create() }
-            },
-            onJoin = {
-                copiedNotice = false
-                showSwitchInvite = false
-                scope.launch { controller.session.join(inviteCodeInput.trim()) }
-            }
-        )
-    }
-
-    if (activeCode != null && !showSwitchInvite) {
-        if (socialStatus.syncing) Text("Waiting for the server. Reconnecting automatically…")
-        if (socialStatus.completed) {
-            Text("CLIP complete. Both Papers are saved.", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onOpenArchive) { Text("Open Archive") }
-            TextButton(onClick = { showSwitchInvite = true }) { Text("New CLIP") }
-            return
-        }
-        TextButton(onClick = { scope.launch { controller.session.cancel() } },
-            enabled = !socialStatus.loading && !socialStatus.syncing) { Text("Cancel invitation") }
-        LiveActiveInvitationPanel(
-            code = activeCode,
-            preview = socialStatus.preview,
-            loading = socialStatus.loading || socialStatus.syncing,
-            copiedNotice = copiedNotice,
-            onCopyCode = {
-                clipboard.setText(AnnotatedString(activeCode))
-                copiedNotice = true
-            },
-            onRefreshPreview = {
-                scope.launch { controller.session.refreshPreview() }
-            },
-            onConfirm = { shown -> scope.launch { controller.session.confirm(shown) } },
-            onSwitchInvite = { showSwitchInvite = true },
-        )
-    }
-}
-
-@Composable
-private fun LiveCreateOrJoinCards(
-    inviteCodeInput: String,
-    onInviteCodeChange: (String) -> Unit,
-    loading: Boolean,
-    showCancelSwitch: Boolean,
-    onCancelSwitch: () -> Unit,
-    onCreate: () -> Unit,
-    onJoin: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = CliperooColors.DeskSurfaceElevated,
-        border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Start a live CLIP",
-                style = MaterialTheme.typography.titleMedium,
-                color = CliperooColors.ForestInk
-            )
-            Text(
-                text = "Create a temporary invitation code or enter the code from your friend's screen.",
-                style = MaterialTheme.typography.bodySmall,
-                color = CliperooColors.MutedInk
-            )
-            Button(
-                onClick = onCreate,
-                enabled = !loading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary)
-            ) {
-                Text("Create invitation")
-            }
-
-            ScanInvitation(loading, onInviteCodeChange)
-            OutlinedTextField(
-                value = inviteCodeInput,
-                onValueChange = onInviteCodeChange,
-                enabled = !loading,
-                label = { Text("Friend's invite code") },
-                placeholder = { Text("Paste or type code") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CliperooColors.SagePrimary,
-                    unfocusedBorderColor = CliperooColors.DeskBorder,
-                    focusedContainerColor = CliperooColors.DeskSurface,
-                    unfocusedContainerColor = CliperooColors.DeskSurface
-                )
-            )
-            OutlinedButton(
-                onClick = onJoin,
-                enabled = !loading && inviteCodeInput.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-            ) {
-                Text("Join invitation", color = CliperooColors.ForestInk)
-            }
-            if (showCancelSwitch) {
-                TextButton(
-                    onClick = onCancelSwitch,
-                    enabled = !loading,
-                    modifier = Modifier.align(Alignment.End)
-                ) {
-                    Text("Back to active invite", color = CliperooColors.MutedInk)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LiveActiveInvitationPanel(
-    code: String,
-    preview: ConsentPreview?,
-    loading: Boolean,
-    copiedNotice: Boolean,
-    onCopyCode: () -> Unit,
-    onRefreshPreview: () -> Unit,
-    onConfirm: (ConsentPreview) -> Unit,
-    onSwitchInvite: () -> Unit,
-
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = CliperooColors.DeskSurfaceElevated,
-        border = BorderStroke(1.dp, CliperooColors.SagePrimary.copy(alpha = 0.45f))
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Invitation code",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CliperooColors.ForestInk
-                )
-                TextButton(onClick = onSwitchInvite, enabled = !loading) {
-                    Text("New / switch", color = CliperooColors.MutedInk)
-                }
-            }
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                color = CliperooColors.DeskSurface,
-                border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = code,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
-                        color = CliperooColors.ForestInk,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onCopyCode) {
-                        Text(if (copiedNotice) "Copied" else "Copy", color = CliperooColors.SagePrimary)
-                    }
-                }
-            }
-
-            if (preview?.other == null && ClipQrCodec.isValidCode(code)) {
-                val qr = remember(code) {
-                    QrMatrixEncoder.encodeToBitmap(ClipQrCodec.encodePayload(code)).asImageBitmap()
-                }
-                Image(qr, "Invitation QR code", Modifier.size(208.dp).align(Alignment.CenterHorizontally))
-            }
-            if (preview == null) {
-                Text(
-                    text = "Connecting to the invitation…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CliperooColors.MutedInk
-                )
-                Button(
-                    onClick = onRefreshPreview,
-                    enabled = !loading,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary)
-                ) {
-                    Text("Refresh preview")
-                }
+            val preview = socialStatus.preview
+            val enabled = !socialStatus.loading && !socialStatus.syncing
+            if (socialStatus.syncing) Text("Reconnecting to your invitation…")
+            if (socialStatus.code == null) {
+                SharingNote()
+                if (hasUnsavedLiveChanges) {
+                    Text("Save your Paper edits before starting the exchange.")
+                    Button(onClick = onSaveProfile, enabled = enabled) { Text("Save changes") }
+                } else InviteRoles(enabled, { scope.launch { controller.session.create() } },
+                    { code -> scope.launch { controller.session.join(code) } })
+            } else if (preview?.other != null) {
+                PeerConsent(preview.own, preview.other, preview.ownConfirmed, preview.otherConfirmed,
+                    enabled && preview.invitation.expiresAt > System.currentTimeMillis(),
+                    { scope.launch { controller.session.confirm(preview) } },
+                    { scope.launch { controller.session.cancel() } })
             } else {
-                val isExpired = preview.invitation.expiresAt <= System.currentTimeMillis()
-                val expiryText = remember(preview.invitation.expiresAt) {
-                    DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(preview.invitation.expiresAt))
+                if (preview != null && !socialStatus.syncing) HostInvitation(preview.invitation)
+                else Text("Waiting for the server to verify the invitation…")
+                TextButton(enabled = enabled, onClick = { scope.launch { controller.session.cancel() } }) { Text("Cancel invitation") }
+                if (socialStatus.error != null) TextButton(onClick = { scope.launch { controller.session.refreshPreview() } }) {
+                    Text("Retry preview")
                 }
-
-                Text(
-                    text = if (isExpired) "Invitation expired at $expiryText. Create or join a new invite." else "Valid until $expiryText",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isExpired) CliperooColors.Terracotta else CliperooColors.MutedInk
-                )
-
-                // Both frozen Papers shown side-by-side before consent
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = preview.own.name.ifBlank { "Your paper" },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CliperooColors.ForestInk
-                        )
-                        FrozenPaper(preview.own, 175)
-                        Text(
-                            text = if (preview.ownConfirmed) "You confirmed" else "Pending your consent",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (preview.ownConfirmed) CliperooColors.SagePrimary else CliperooColors.MutedInk
-                        )
-                    }
-
-                    val otherSnapshot = preview.other
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = otherSnapshot?.name?.ifBlank { "Friend" } ?: "Friend",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CliperooColors.ForestInk
-                        )
-                        if (otherSnapshot == null) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 175.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                color = CliperooColors.DeskSurface,
-                                border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(12.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Waiting for your friend to join this code…",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = CliperooColors.MutedInk,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        } else {
-                            FrozenPaper(otherSnapshot, 175)
-                            Text(
-                                text = if (preview.otherConfirmed) "Friend confirmed" else "Waiting for friend",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (preview.otherConfirmed) CliperooColors.SagePrimary else CliperooColors.MutedInk
-                            )
-                        }
-                    }
-                }
-
-                val canConfirm = !loading && !isExpired && preview.other != null && !preview.ownConfirmed
-                if (preview.other != null && !preview.ownConfirmed) {
-                    Button(
-                        onClick = { onConfirm(preview) },
-                        enabled = canConfirm,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CliperooColors.SagePrimary)
-                    ) {
-                        Text("Confirm & exchange seals")
-                    }
-                }
-
-                if (preview.ownConfirmed) Text("Your consent is saved. Waiting for your friend…")
-                TextButton(onClick = onRefreshPreview, enabled = !loading) { Text("Check again") }
             }
         }
     }
+}
+
+@Composable
+private fun SharingNote() {
+    Text("Your partner can preview your current Paper, including its folds, stickers and seal. You both decide whether to save the exchange.",
+        style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+internal fun InviteRoles(enabled: Boolean, host: () -> Unit, join: (String) -> Unit) {
+    var reader by rememberSaveable { mutableStateOf(false) }
+    var fallback by rememberSaveable { mutableStateOf(false) }
+    var input by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val notice = NfcSession(null, reader && enabled) { code -> reader = false; join(code) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ClipInkIcon(tint = CliperooColors.SageDeep, size = 58.dp)
+        Text(if (reader) "Ready to read" else "Bring two Papers together", style = MaterialTheme.typography.titleLarge)
+        Text(if (reader) "Hold the backs of both unlocked phones together. Your friend must host an invitation."
+            else "One person hosts. The other joins by tapping phones.", style = MaterialTheme.typography.bodyMedium)
+        notice?.let { Text(it, color = CliperooColors.MutedInk) }
+        if (!reader) Button(onClick = host, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Host invitation") }
+        OutlinedButton(onClick = { reader = !reader }, enabled = enabled && (reader || notice == null),
+            modifier = Modifier.fillMaxWidth()) { Text(if (reader) "Stop reading" else "Join by NFC") }
+        TextButton(onClick = { fallback = !fallback; reader = false }) { Text("Use QR or invitation code") }
+        if (fallback) {
+            ScanInvitation(!enabled, join)
+            OutlinedTextField(input, { input = it; error = null }, label = { Text("Invitation code") }, singleLine = true)
+            TextButton(enabled = enabled && input.isNotBlank(), onClick = {
+                val code = runCatching { ClipQrCodec.parseCode(input) }.getOrNull()
+                if (code != null) join(code) else error = "Enter the 16 characters from your friend’s invitation."
+            }) { Text("Join with code") }
+            error?.let { Text(it, color = CliperooColors.Terracotta) }
+        }
+    }
+}
+
+@Composable
+private fun HostInvitation(invite: ClipInvitation) {
+    val notice = NfcSession(invite, false) {}
+    var fallback by rememberSaveable(invite.code) { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    Text("Ready for a tap", style = MaterialTheme.typography.titleLarge)
+    Text(notice ?: "Ask your friend to choose Join by NFC. Hold the backs of your unlocked phones together.")
+    TextButton(onClick = { fallback = !fallback }) { Text("Show QR and invitation code") }
+    if (fallback) {
+        val qr = remember(invite.code) { QrMatrixEncoder.encodeToBitmap(ClipQrCodec.encodePayload(invite)).asImageBitmap() }
+        Image(qr, "Invitation QR", Modifier.fillMaxWidth().height(192.dp))
+        Text(ClipQrCodec.formatManualCode(invite.code), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = { clipboard.setText(AnnotatedString(invite.code)) }) { Text("Copy code") }
+    }
+}
+
+@Composable
+internal fun PeerConsent(own: PaperSnapshot, peer: PaperSnapshot, ownConfirmed: Boolean, peerConfirmed: Boolean,
+                         enabled: Boolean, confirm: () -> Unit, cancel: () -> Unit) {
+    var inspectOwn by rememberSaveable { mutableStateOf(false) }
+    val reveal = remember(peer.userId) { MutableTransitionState(false).apply { targetState = true } }
+    AnimatedVisibility(reveal, enter = fadeIn() + slideInVertically { it / 8 }) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(peer.name.ifBlank { "Your friend" }, style = MaterialTheme.typography.titleLarge)
+            FrozenPaper(peer)
+        }
+    }
+    Text("Both of these frozen Papers and their seals will be saved in your private Archives.",
+        style = MaterialTheme.typography.bodyMedium)
+    TextButton(onClick = { inspectOwn = true }) { Text("Inspect my frozen Paper") }
+    if (peerConfirmed) Text("Your friend has confirmed.")
+    if (ownConfirmed) Text("Your consent is saved. Waiting for your friend…")
+    else Button(onClick = confirm, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Confirm exchange") }
+    TextButton(onClick = cancel, enabled = enabled) { Text("Cancel invitation") }
+    if (inspectOwn) Dialog(onDismissRequest = { inspectOwn = false }) {
+        Surface { Column(Modifier.padding(16.dp)) {
+            FrozenPaper(own, 260)
+            TextButton(onClick = { inspectOwn = false }) { Text("Close preview") }
+        } }
+    }
+}
+
+@Composable
+private fun Filed(peer: PaperSnapshot, open: () -> Unit) {
+    val view = LocalView.current
+    val position = remember { Animatable(0f) }
+    LaunchedEffect(peer.userId) {
+        if (view.isSoundEffectsEnabled) view.playSoundEffect(SoundEffectConstants.CLICK)
+        if (view.isHapticFeedbackEnabled) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        position.animateTo(1f, tween(550))
+    }
+    Box(Modifier.fillMaxWidth().height(146.dp), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.width(110.dp).graphicsLayer {
+            translationY = position.value * 72.dp.toPx()
+            rotationZ = -4f * (1f - position.value)
+        }) { FrozenPaper(peer, 72) }
+        Canvas(Modifier.align(Alignment.BottomCenter).size(160.dp, 68.dp)) {
+            drawRect(Color(0xffc7ba9d), size = Size(size.width * .38f, size.height))
+            drawRect(Color(0xffdbd0b8), topLeft = Offset(0f, size.height * .15f), size = Size(size.width, size.height * .85f))
+        }
+    }
+    Text("Filed with ${peer.name.ifBlank { "your friend" }}", style = MaterialTheme.typography.titleLarge)
+    Button(onClick = open) { Text("Open Archive") }
 }
 
 @Composable
