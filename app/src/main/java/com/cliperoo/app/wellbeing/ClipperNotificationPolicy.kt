@@ -39,6 +39,7 @@ internal data class AlertContext(
     val clipAt: Long? = null,
     val passiveOverlay: Boolean = false,
     val interactive: Boolean = true,
+    val sessionAge: Long? = null,
 )
 
 internal data class AlertDecision(val reason: String, val message: ClipperNotificationMessage? = null)
@@ -55,8 +56,8 @@ class ClipperNotificationPolicy internal constructor(
         val c = context
         val now = c.now
         val local = Instant.ofEpochMilli(now).atZone(c.zone)
-        val history = state.alertDeliveries
-        val cooldownHistory = history.filter { it.at > state.alertCooldownResetAt }
+        val history = state.alertDeliveries.filter { it.at in 0..now }
+        val gates = cooldowns(context, state, timing)
         fun blocked(reason: String) = AlertDecision(reason)
         if (c.foreground) return blocked("Cliperoo is visible")
         if (!c.interactive) return blocked("Screen locked or inactive")
@@ -70,9 +71,9 @@ class ClipperNotificationPolicy internal constructor(
 
         val app = c.app
         val start = c.sessionStart
-        val age = start?.let { now - it }
+        val age = c.sessionAge ?: start?.let { now - it }
         val mood = c.snapshot.wellbeing.mood
-        val question = app != null && age != null && age in timing.openingDelay..timing.openingWindow &&
+        val qualifyingOpening = app != null && age != null && age in 0..timing.openingWindow &&
             (!state.firstQuestionDelivered || c.openings >= InterventionTiming.REOPENING_COUNT ||
                 c.gapBeforeOpening?.let { it in InterventionTiming.DISTINCT_OPENING_GAP..InterventionTiming.SHORT_RETURN_END || it >= InterventionTiming.LONG_BREAK } == true)
         val moodTopic = if (c.worsening && c.selectedLastSeen?.let { now - it in 0..2 * MINUTE } == true &&
@@ -83,27 +84,24 @@ class ClipperNotificationPolicy internal constructor(
             age != null && age in timing.gentleAfter until timing.strongAfter -> Dialogue.GENTLE
             else -> null
         }
-        val canQuestion = options.intentionality && c.passiveOverlay && question &&
-            (c.appQuestionUntil[app] ?: 0L) <= now &&
-            cooldownHistory.none { it.category == AlertCategory.INTENTION && it.app == app && now - it.at < timing.sameAppQuestionGap }
+        val question = qualifyingOpening && age >= timing.openingDelay
+        val canQuestion = options.intentionality && c.passiveOverlay && question && gates.question == 0L
+        if (qualifyingOpening && options.intentionality && c.passiveOverlay && !question && gates.question == 0L)
+            return blocked("Waiting for the opening delay")
         val reminder = if (options.wellbeing) moodTopic ?: sessionTopic else null
         val legacySessionKey = "session:$app:$start"
         val contextKey = if (timing.separateSessionMilestones) "$legacySessionKey:$sessionTopic" else legacySessionKey
         val intentKey = "opening:$app:$start"
         val candidates = buildList {
-            if (moodTopic != null && options.wellbeing) add(Triple(AlertCategory.WELLBEING, moodTopic, "mood:${state.alertEpisode}:$mood"))
             if (canQuestion) add(Triple(AlertCategory.INTENTION, Dialogue.INTENTION, intentKey))
+            if (moodTopic != null && options.wellbeing) add(Triple(AlertCategory.WELLBEING, moodTopic, "mood:${state.alertEpisode}:$mood"))
             if (sessionTopic != null && options.wellbeing && history.none { it.opportunity == legacySessionKey }) add(Triple(AlertCategory.WELLBEING, sessionTopic, contextKey))
         }
         val next = candidates.firstOrNull { (_, _, key) -> history.none { it.opportunity == key } }
         if (next != null) {
             if (today.count { it.category != AlertCategory.COMPANION } >= timing.dailyContextual)
                 return blocked("Daily contextual budget reached")
-            val previous = cooldownHistory.lastOrNull {
-                timing.companionSharesMinimumGap || it.category != AlertCategory.COMPANION
-            }?.at
-            if (listOfNotNull(previous, state.lastNotifiedAtMs).any { now - it < timing.minimumGap })
-                return blocked("Contextual intervention cooldown")
+            if (gates.global > 0) return blocked("Contextual intervention cooldown")
             val (category, topic, key) = next
             return AlertDecision(topic.name.lowercase(), message(topic, mood, category, app, key, history)
                 .copy(overlayOnly = category == AlertCategory.INTENTION))
@@ -118,10 +116,7 @@ class ClipperNotificationPolicy internal constructor(
         if (today.size >= timing.dailyTotal - timing.contextualReserve ||
             today.count { it.category == AlertCategory.COMPANION } >= timing.dailyCompanion)
             return blocked("Daily companion allowance or contextual reserve reached")
-        if (cooldownHistory.lastOrNull()?.let { now - it.at < timing.minimumGap } == true ||
-            state.lastNotifiedAtMs?.let { now - it < timing.minimumGap } == true ||
-            cooldownHistory.lastOrNull { it.category == AlertCategory.COMPANION }?.let { now - it.at < timing.companionGap } == true)
-            return blocked("Companion notification cooldown")
+        if (gates.casual > 0) return blocked("Companion notification cooldown")
         if (timing.quietCompanionDays && local.dayOfYear % 3 == 0) return blocked("Quiet companion day")
         val recentClip = c.clipAt?.takeIf { now - it in 0..60 * MINUTE }
         val topic = when {
@@ -166,8 +161,29 @@ class ClipperNotificationPolicy internal constructor(
         internal fun deliveriesToday(state: BehavioralCheckpoint, now: Long, zone: ZoneId): List<AlertDelivery> {
             val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
             return state.alertDeliveries.filter {
-                it.at > state.alertBudgetResetAt && Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == day
+                it.at in 0..now && it.at > state.alertBudgetResetAt && Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate() == day
             }
         }
     }
+}
+
+
+internal data class InterventionCooldowns(val global: Long, val question: Long, val casual: Long)
+
+internal fun cooldowns(context: AlertContext, state: BehavioralCheckpoint, timing: InterventionTiming): InterventionCooldowns {
+    val now = context.now
+    val recent = state.alertDeliveries.filter { it.at in 0..now && it.at > state.alertCooldownResetAt }
+    fun remaining(at: Long?, gap: Long) =
+        if (at != null && at in 0..now) (gap - (now - at)).coerceAtLeast(0) else 0L
+    val legacy = remaining(state.lastNotifiedAtMs, timing.minimumGap)
+    val shared = recent.filter { timing.companionSharesMinimumGap || it.category != AlertCategory.COMPANION }
+    val global = maxOf(legacy, remaining(shared.maxOfOrNull { it.at }, timing.minimumGap))
+    val question = maxOf(
+        remaining(recent.filter { it.category == AlertCategory.INTENTION && it.app == context.app }.maxOfOrNull { it.at },
+            timing.sameAppQuestionGap),
+        ((context.appQuestionUntil[context.app] ?: 0L) - now).coerceAtLeast(0)
+    )
+    val casual = maxOf(legacy, remaining(recent.maxOfOrNull { it.at }, timing.minimumGap),
+        remaining(recent.filter { it.category == AlertCategory.COMPANION }.maxOfOrNull { it.at }, timing.companionGap))
+    return InterventionCooldowns(global, question, casual)
 }

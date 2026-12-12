@@ -13,6 +13,7 @@ interface CheckpointStore {
     fun load(): BehavioralCheckpoint
     fun save(checkpoint: BehavioralCheckpoint)
     fun clear()
+    fun forEvaluation(): CheckpointStore = this
 }
 
 /**
@@ -41,33 +42,26 @@ class InMemoryCheckpointStore(
  * Private SharedPreferences JSON store (`cliperoo_wellbeing_v1`) for persisting checkpoints across
  * app kills and device restarts.
  */
-class SharedPreferencesCheckpointStore(
-    context: Context,
-) : CheckpointStore {
+class SharedPreferencesCheckpointStore(private val context: Context) : CheckpointStore {
+    override fun forEvaluation(): CheckpointStore {
+        val prefs = wellbeingPrefs(context, "cliperoo_wellbeing_v1")
+        return object : CheckpointStore {
+            override fun load() = prefs.getString("checkpoint_json", null)?.let(CheckpointJson::decode)
+                ?: BehavioralCheckpoint()
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            override fun save(checkpoint: BehavioralCheckpoint) {
+                prefs.edit().putString("checkpoint_json", CheckpointJson.encode(checkpoint)).apply()
+            }
 
-    @Synchronized
-    override fun load(): BehavioralCheckpoint {
-        val raw = prefs.getString(KEY_CHECKPOINT, null) ?: return BehavioralCheckpoint()
-        return CheckpointJson.decode(raw)
+            override fun clear() {
+                prefs.edit().remove("checkpoint_json").apply()
+            }
+        }
     }
 
-    @Synchronized
-    override fun save(checkpoint: BehavioralCheckpoint) {
-        prefs.edit().putString(KEY_CHECKPOINT, CheckpointJson.encode(checkpoint)).apply()
-    }
-
-    @Synchronized
-    override fun clear() {
-        prefs.edit().remove(KEY_CHECKPOINT).apply()
-    }
-
-    companion object {
-        private const val PREFS_NAME = "cliperoo_wellbeing_v1"
-        private const val KEY_CHECKPOINT = "checkpoint_json"
-    }
+    override fun load() = forEvaluation().load()
+    override fun save(checkpoint: BehavioralCheckpoint) = forEvaluation().save(checkpoint)
+    override fun clear() = forEvaluation().clear()
 }
 
 internal object CheckpointJson {

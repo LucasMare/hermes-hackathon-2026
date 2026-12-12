@@ -169,6 +169,32 @@ class WellbeingCoordinatorTest {
         assertEquals(1, notifier.sent.size)
     }
 
+    @Test fun failedOverlayDeliveryDoesNotConsumeTheOpportunity() {
+        val store = InMemoryCheckpointStore()
+        val source = FakeUsageEventSource()
+        val clock = FakeClockProvider(t0)
+        var delivered = false
+        val coordinator = WellbeingCoordinator(FakeUsageAccessChecker(), source, store, clock,
+            notifier = object : ClipperNotifier {
+                override fun notify(message: ClipperNotificationMessage) = delivered
+            }, alertContext = { it.copy(passiveOverlay = true) })
+        coordinator.evaluateBlocking(selected, WellbeingState())
+        source.events = listOf(UsageEventRecord(selected.single(), "Main", t0 + 1_000,
+            UsageTransitionType.FOREGROUND_RESUMED))
+        clock.nowMs += 8_000
+        clock.elapsedMs += 8_000
+        assertEquals(DELIVERY_UNAVAILABLE,
+            coordinator.evaluateBlocking(selected, WellbeingState(), false, true).intervention)
+        assertTrue(store.load().alertDeliveries.isEmpty())
+        assertFalse(store.load().firstQuestionDelivered)
+        delivered = true
+        clock.nowMs += 1_000
+        clock.elapsedMs += 1_000
+        coordinator.evaluateBlocking(selected, WellbeingState(), false, true)
+        assertEquals(AlertCategory.INTENTION, store.load().alertDeliveries.single().category)
+        assertTrue(store.load().firstQuestionDelivered)
+    }
+
     @Test
     fun backgroundEvaluationSendsRateLimitedNotificationsAcrossMoodEscalation() {
         val store = InMemoryCheckpointStore()

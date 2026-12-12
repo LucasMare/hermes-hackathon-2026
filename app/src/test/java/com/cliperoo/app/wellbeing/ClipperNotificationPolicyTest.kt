@@ -121,6 +121,26 @@ class ClipperNotificationPolicyTest {
         assertNull(policy.evaluate(foregroundContext.copy(openings = 3), delivered, enabled).message)
     }
 
+    @Test fun invalidFutureDeliveriesCannotConsumeTodayOrBlockTheOpening() {
+        val policy = ClipperNotificationPolicy(Random(7), InterventionTiming.presentation)
+        val question = first.copy(sessionStart = now - 7_000)
+        val corrupted = BehavioralCheckpoint(lastNotifiedAtMs = now + 1,
+            alertDeliveries = List(16) {
+                AlertDelivery(now + it + 1, AlertCategory.INTENTION, "selected", "invalid-$it", "")
+            })
+        assertEquals(InterventionCooldowns(0, 0, 0), cooldowns(question, corrupted, InterventionTiming.presentation))
+        assertEquals(AlertCategory.INTENTION, policy.evaluate(question, corrupted, enabled).message?.category)
+    }
+
+    @Test fun aMoodEscalationCannotStealAFirstOpeningQuestion() {
+        val policy = ClipperNotificationPolicy(Random(7), InterventionTiming.presentation)
+        val opening = first.copy(sessionStart = now - 6_000, worsening = true, selectedLastSeen = now,
+            snapshot = clean.copy(wellbeing = WellbeingState(76)))
+        assertNull(policy.evaluate(opening, BehavioralCheckpoint(), enabled).message)
+        val eligible = opening.copy(now = now + 1_000)
+        assertEquals(AlertCategory.INTENTION, policy.evaluate(eligible, BehavioralCheckpoint(), enabled).message?.category)
+    }
+
     @Test fun presentationMilestonesAndSeparateBudgets() {
         val policy = ClipperNotificationPolicy(Random(4), InterventionTiming.presentation)
         val gentle = first.copy(sessionStart = now - 2 * MINUTE_MS)

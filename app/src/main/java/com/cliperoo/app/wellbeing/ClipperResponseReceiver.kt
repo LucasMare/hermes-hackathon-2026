@@ -42,7 +42,7 @@ internal object NotificationResponses {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
     )
 
-    private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = wellbeingPrefs(context, FILE)
 
     fun post(context: Context, id: Int, pending: PendingClipperAlert?, post: () -> Unit): Boolean = synchronized(lock) {
         val store = prefs(context)
@@ -108,11 +108,11 @@ internal object NotificationResponses {
 
     private fun questions(context: Context, now: Long): Map<String, Long> = runCatching {
         val data = JSONObject(prefs(context).getString("questionPauses", "{}") ?: "{}")
-        data.keys().asSequence().associateWith { data.optLong(it) }.filterValues { it > now }
+        data.keys().asSequence().associateWith { data.optLong(it) }.filterValues { it in (now + 1)..(now + InterventionTiming.SPECIFIC_PAUSE_MINUTES * MINUTE_MS) }
     }.getOrDefault(emptyMap())
 
     fun enrich(context: Context, evidence: AlertContext): AlertContext = synchronized(lock) {
-        evidence.copy(cooldownUntil = prefs(context).getLong("snoozeUntil", 0),
+        evidence.copy(cooldownUntil = snoozeUntil(context, evidence.now),
             appQuestionUntil = questions(context, evidence.now),
             clipAt = prefs(context).getLong("recentClip", 0).takeIf { it > 0 })
     }
@@ -122,7 +122,9 @@ internal object NotificationResponses {
         if (at > store.getLong("recentClip", 0)) store.edit().putLong("recentClip", at).apply()
     }
 
-    fun snoozed(context: Context) = prefs(context).getLong("snoozeUntil", 0) > System.currentTimeMillis()
+    private fun snoozeUntil(context: Context, now: Long) = prefs(context).getLong("snoozeUntil", 0)
+        .takeIf { it in (now + 1)..(now + InterventionTiming.GENERAL_PAUSE_MINUTES * MINUTE_MS) } ?: 0L
+    fun snoozed(context: Context) = snoozeUntil(context, System.currentTimeMillis()) > 0
     fun last(context: Context) = prefs(context).getString("last", null)
     fun resetCooldowns(context: Context) = synchronized(lock) {
         prefs(context).edit().remove("questionPauses").remove("snoozeUntil").apply()

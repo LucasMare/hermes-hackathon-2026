@@ -30,6 +30,7 @@ class AndroidWellbeingGateway(
     private val config: StrainConfig = StrainConfig(),
     delivery: ClipperNotifier? = null,
     private val passiveOverlay: () -> Boolean = { false },
+    private val overlaySession: () -> Pair<String?, Long?> = { null to null },
 ) : WellbeingGateway {
 
     private val appContext = context.applicationContext
@@ -47,7 +48,17 @@ class AndroidWellbeingGateway(
         notifier = notifier,
         allowManualTest = com.cliperoo.app.BuildConfig.DEBUG,
         notificationOptions = { AlertOptions.effective(appContext) },
-        alertContext = { NotificationResponses.enrich(appContext, it).copy(passiveOverlay = passiveOverlay()) },
+        alertContext = { evidence ->
+            val (pkg, age) = overlaySession()
+            NotificationResponses.enrich(appContext, evidence).copy(
+                passiveOverlay = passiveOverlay() && (pkg == null || pkg == evidence.app),
+                sessionAge = if (pkg != null && pkg == evidence.app && age != null) {
+                    // Android may report a second activity resume after the launch activity.
+                    // Neither source should allow the opening delay to expire early.
+                    evidence.sessionStart?.let { minOf(age, (evidence.now - it).coerceAtLeast(0)) }
+                } else null
+            )
+        },
         interactive = {
             appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
                 appContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked != true
@@ -169,7 +180,8 @@ class AndroidWellbeingGateway(
         coordinator.resetState()
     }
 
-    internal fun evaluateFromBackground(apps: Set<String>): BehavioralSnapshot {
+    internal fun evaluateFromBackground(apps: Set<String>, account: String = wellbeingAccount(appContext)): BehavioralSnapshot {
+        if (account != wellbeingAccount(appContext)) return coordinator.latestSnapshot.value
         val saved = coordinator.loadSavedCheckpoint()
         val previous = WellbeingState(
             strain = kotlin.math.round(saved.rawStrain).toInt().coerceIn(0, 100),

@@ -82,8 +82,15 @@ class WellbeingCoordinator internal constructor(
         notifyIfEligible: Boolean = false,
         previewAlerts: Boolean = false,
     ): BehavioralSnapshot = synchronized(stateLock) {
+        val checkpointStore = checkpointStore.forEvaluation()
         val nowMs = clockProvider.currentTimeMillis()
-        val stored = checkpointStore.load()
+        val raw = checkpointStore.load()
+        val stored = raw.copy(
+            alertDeliveries = raw.alertDeliveries.filter { it.at in 0..nowMs },
+            alertCooldownResetAt = raw.alertCooldownResetAt.takeIf { it in 0..nowMs } ?: 0L,
+            alertBudgetResetAt = raw.alertBudgetResetAt.takeIf { it in 0..nowMs } ?: 0L,
+            lastNotifiedAtMs = raw.lastNotifiedAtMs?.takeIf { it in 0..nowMs }
+        )
 
         if (allowManualTest && stored.manualTestStrain != null) {
             return BehavioralSnapshot(WellbeingState(stored.manualTestStrain), MonitoringAvailability.MANUAL_TEST,
@@ -175,7 +182,7 @@ class WellbeingCoordinator internal constructor(
                         firstQuestionDelivered = stored.firstQuestionDelivered || message.category == AlertCategory.INTENTION,
                         lastNotifiedMood = if (message.opportunity.startsWith("mood:")) mood else nextCheckpoint.lastNotifiedMood
                     )
-                } else intervention = "Clipper delivery unavailable, or delivery conditions changed"
+                } else intervention = DELIVERY_UNAVAILABLE
             }
         }
 
@@ -187,7 +194,8 @@ class WellbeingCoordinator internal constructor(
     }
 
     internal fun updateCheckpoint(transform: (BehavioralCheckpoint) -> BehavioralCheckpoint) = synchronized(stateLock) {
-        checkpointStore.save(transform(checkpointStore.load()))
+        val store = checkpointStore.forEvaluation()
+        store.save(transform(store.load()))
     }
 
     internal fun setManualTest(strain: Int?) {
@@ -226,3 +234,5 @@ class WellbeingCoordinator internal constructor(
         }
     }
 }
+
+internal const val DELIVERY_UNAVAILABLE = "Clipper delivery unavailable, or delivery conditions changed"

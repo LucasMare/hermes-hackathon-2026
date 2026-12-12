@@ -240,34 +240,62 @@ private fun LivingClipperTools(controller: AppController) {
                 val now = System.currentTimeMillis()
                 val zone = java.time.ZoneId.systemDefault()
                 val evidence = NotificationResponses.enrich(context, AlertContext(
-                    BehavioralSnapshot(WellbeingState(), MonitoringAvailability.ACTIVE), now, zone))
-                val last = checkpoint.alertDeliveries.lastOrNull { it.at > checkpoint.alertCooldownResetAt }
-                val quiet = AlertOptions.effective(context).quietNights
+                    BehavioralSnapshot(WellbeingState(), MonitoringAvailability.ACTIVE), now, zone,
+                    app = foreground))
+                val gates = cooldowns(evidence, checkpoint, timing)
+                val options = AlertOptions.effective(context)
                 val local = java.time.Instant.ofEpochMilli(now).atZone(zone)
-                val contextualUsed = ClipperNotificationPolicy.deliveriesToday(checkpoint, now, zone)
-                    .count { it.category != AlertCategory.COMPANION }
-                val midnight = local.toLocalDate().plusDays(1).atStartOfDay(zone)
-                val budgetGate = if (contextualUsed >= timing.dailyContextual) midnight.toInstant().toEpochMilli() else now
-                val quietGate = if (!quiet) now else when {
+                val delivered = ClipperNotificationPolicy.deliveriesToday(checkpoint, now, zone)
+                val contextUsed = delivered.count { it.category != AlertCategory.COMPANION }
+                val last = checkpoint.alertDeliveries.filter { it.at in 0..now }.maxByOrNull { it.at }
+                fun seconds(ms: Long) = "${(ms.coerceAtLeast(0) + 999) / 1000}s"
+                val nextDay = local.toLocalDate().plusDays(1)
+                val budgetGate = if (contextUsed >= timing.dailyContextual)
+                    nextDay.atStartOfDay(zone).toInstant().toEpochMilli() else now
+                val quietGate = when {
+                    !options.quietNights -> now
                     local.hour < 8 -> local.toLocalDate().atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
-                    local.hour >= 22 -> midnight.plusHours(8).toInstant().toEpochMilli()
+                    local.hour >= 22 -> nextDay.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
                     else -> now
                 }
-                val earliest = maxOf(now, budgetGate, quietGate, evidence.cooldownUntil,
-                    last?.at?.plus(timing.minimumGap) ?: 0L)
-                if (earliest == now) "Now if there is an eligible app opportunity"
-                else java.time.Instant.ofEpochMilli(earliest).toString()
+                val age = HabitMonitorService.sessionDuration
+                val openingGate = (timing.openingDelay - (age ?: timing.openingDelay)).coerceAtLeast(0)
+                val earliest = maxOf(now + gates.global, quietGate, budgetGate, evidence.cooldownUntil, now + openingGate)
+                buildString {
+                    appendLine("Last successful intervention · ${last?.let { "${it.category.name.lowercase()} at ${java.time.Instant.ofEpochMilli(it.at)}" } ?: "none"}")
+                    appendLine("Shared cooldown · ${seconds(gates.global)}")
+                    appendLine("App question cooldown · ${if (foreground == null) "no foreground app" else seconds(maxOf(gates.question, gates.global))}")
+                    appendLine("Casual cooldown · ${seconds(gates.casual)}")
+                    appendLine("Today · $contextUsed/${timing.dailyContextual} contextual · ${delivered.size - contextUsed}/${timing.dailyCompanion} casual")
+                    append("Next contextual opportunity · ")
+                    append(when {
+                        checkpoint.manualTestStrain != null -> "paused by manual wellbeing test"
+                        !options.enabled -> "disabled"
+                        !HabitMonitorService.running -> "monitoring stopped"
+                        earliest > now -> "in ${seconds(earliest - now)}, if context qualifies"
+                        age == null -> "waiting for a selected app"
+                        else -> "now, if context qualifies"
+                    })
+                }
             }
             kotlinx.coroutines.delay(750L)
         }
     }
     Text("Start faster habit checks in Settings. For a window test, turn on the five-second delay and switch to a selected app.")
     Text("Overlay permission · ${if (permission) "granted" else "unavailable"}")
-    Text("Detected foreground · ${foreground ?: "unknown"}")
-    Text("Last intervention · ${decision ?: "none"}")
+    val material = com.cliperoo.app.ui.components.ClipperAppearance.read(context)
+    val actualMood = HabitMonitorService.lastEvaluation?.wellbeing?.mood ?: controller.state.value.wellbeing.mood
+    val asset = com.cliperoo.app.ui.components.clipperDrawableFor(actualMood, material)
+    Text("Monitoring service · ${if (HabitMonitorService.running) "running" else "stopped"}")
+    Text("Detected foreground · ${foreground ?: "unknown"} · ${if (HabitMonitorService.foregroundSelected) "selected" else "not selected"}")
+    Text("Last detected opening · ${HabitMonitorService.lastOpening?.let(java.time.Instant::ofEpochMilli) ?: "none"}")
+    Text("Current session · ${HabitMonitorService.sessionDuration?.let { "${it / 1000}s" } ?: "none"}")
+    Text("Clipper · ${material.title} · ${actualMood.name.lowercase()} · ${context.resources.getResourceEntryName(asset)}")
+    Text("Last policy result · ${decision ?: "none"}")
+    Text("Last rendering result · ${HabitMonitorService.overlayResult ?: "none"}")
     Text("Last overlay error · ${error ?: "none"}")
     Text("WindowManager · $window")
-    Text("Earliest contextual timing · $eligibility")
+    Text(eligibility)
     Text("Last answer · ${response ?: "none"}")
     Text("Timing · opening ${timing.openingDelay / 1000}s · reminders ${timing.gentleAfter / MINUTE_MS} and ${timing.strongAfter / MINUTE_MS} min")
     Text("Cooldowns · shared ${timing.minimumGap / MINUTE_MS} min · app question ${timing.sameAppQuestionGap / MINUTE_MS} min · companion ${timing.companionGap / MINUTE_MS} min")

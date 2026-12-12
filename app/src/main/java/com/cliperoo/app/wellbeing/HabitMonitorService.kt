@@ -44,6 +44,8 @@ class HabitMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP || BuildConfig.USAGE_MODE != "LIVE") {
+            stopping = true
+            overlay.remove()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -77,32 +79,25 @@ class HabitMonitorService : Service() {
             val source = AndroidUsageStatsSource(applicationContext)
             val native = AndroidClipperNotifier(applicationContext)
             val power = getSystemService(PowerManager::class.java)
-            var cursor = System.currentTimeMillis()
-            var lastSample = 0L
+            val foreground = OverlayForeground().apply { reset(System.currentTimeMillis() - 20_000L) }
+            var lastSample = -15_000L
+            var nextEvaluation = 0L
             var openingCheckAt: Long? = null
-            var foreground: String? = null
-            var sampledAt = 0L
-            var foregroundInvalidAfter = cursor
+            var lastWall = System.currentTimeMillis()
+            var lastElapsed = SystemClock.elapsedRealtime()
+            var seenScreenReset = lastScreenReset
+            var account = wellbeingAccount(applicationContext)
             fun optedIn() = LivingClipperPreference.enabled(applicationContext)
-            fun clearForeground(invalidBefore: Long? = null) {
-                foreground = null
-                detectedForeground = null
-                if (invalidBefore != null) foregroundInvalidAfter = maxOf(foregroundInvalidAfter, invalidBefore)
-            }
             fun sampleForeground(now: Long, events: UsageQueryResult) {
-                val floor = maxOf(foregroundInvalidAfter, lastScreenReset)
-                foreground = if (events.queryFailed) null else overlayForeground(
-                    events.events.filter { it.timestampMs >= floor }, foreground
-                )
-                sampledAt = now
-                detectedForeground = foreground
+                foreground.sample(events, now, SystemClock.elapsedRealtime())
+                detectedForeground = foreground.packageName
             }
-            fun currentTarget(apps: Set<String>) = foreground?.takeIf {
+            fun currentTarget(apps: Set<String>) = foreground.packageName?.takeIf {
                 overlayPackageAllowed(it, apps, packageName)
             }
             val gateway = AndroidWellbeingGateway(applicationContext, delivery = object : ClipperNotifier {
                 override fun notify(message: ClipperNotificationMessage): Boolean {
-                    if (stopping) return false
+                    if (stopping || account != wellbeingAccount(applicationContext)) return false
                     val overlayOnly = message.overlayOnly || message.category == AlertCategory.INTENTION
                     if (!optedIn()) return !overlayOnly && native.notify(message)
                     val apps = store.load().selectedApps
@@ -110,54 +105,72 @@ class HabitMonitorService : Service() {
                     if (expected == null) return !overlayOnly && native.notify(message)
                     val now = System.currentTimeMillis()
                     sampleForeground(now, source.queryEvents((now - 20_000).coerceAtLeast(0L), now))
-                    if (foreground != expected) return false
+                    if (foreground.packageName != expected) return false
                     val target = currentTarget(apps)
                     if (target == null) return !overlayOnly && native.notify(message)
+                    if (!overlay.canShow()) return !overlayOnly && native.notify(message)
                     val delivered = runBlocking {
                         withContext(Dispatchers.Main.immediate) {
-                            (!stopping && optedIn() && overlay.show(message, target)).also {
+                            (!stopping && optedIn() && account == wellbeingAccount(applicationContext) &&
+                                overlay.show(message, target)).also {
                                 if (it) manualOverlay = false
                             }
                         }
                     }
                     overlayError = overlay.lastError
-                    if (delivered) return true
-                    if (overlayOnly || stopping || overlay.showingAbove != null) return false
-                    val recheck = System.currentTimeMillis()
-                    sampleForeground(recheck, source.queryEvents((recheck - 20_000).coerceAtLeast(0L), recheck))
-                    return currentTarget(apps) == expected && native.notify(message)
+                    overlayResult = if (delivered) "Shown" else "Rejected"
+                    return delivered
                 }
-            }, passiveOverlay = { optedIn() && overlay.canShow() && currentTarget(store.load().selectedApps) != null })
+            }, passiveOverlay = { optedIn() && overlay.canShow() && currentTarget(store.load().selectedApps) != null },
+                overlaySession = { foreground.packageName to foreground.age(SystemClock.elapsedRealtime()) })
             while (isActive) {
                 val now = System.currentTimeMillis()
+                val elapsed = SystemClock.elapsedRealtime()
                 if (gateway.checkUsageAccess() != UsageAccessStatus.GRANTED) {
                     lastError = "Usage Access unavailable"
                     stopSelf()
                     break
                 }
                 val apps = store.load().selectedApps
+                val currentAccount = wellbeingAccount(applicationContext)
+                val reset = lastScreenReset
+                val invalid = currentAccount != account || reset != seenScreenReset ||
+                    kotlin.math.abs((now - lastWall) - (elapsed - lastElapsed)) > 2_000L
+                if (invalid) {
+                    account = currentAccount
+                    seenScreenReset = reset
+                    foreground.reset(now)
+                    lastOpening = null
+                    lastEvaluation = null
+                    openingCheckAt = null
+                    nextEvaluation = elapsed
+                    overlayTest.set(null)
+                    withContext(Dispatchers.Main.immediate) { overlay.remove() }
+                }
+                lastWall = now
+                lastElapsed = elapsed
                 val request = if (BuildConfig.DEBUG) overlayTest.get() else null
                 val screenAvailable = power.isInteractive &&
                     getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
-                val internalVisible = ClipperWorker.visible
-                val interactive = screenAvailable && !internalVisible
+                val interactive = screenAvailable && !ClipperWorker.visible
                 val windowActive = overlay.showingAbove != null
                 overlayWindowState = overlay.windowState
-                val needsContext = request != null || windowActive || optedIn()
-                if (!screenAvailable || lastScreenReset > sampledAt || internalVisible) {
-                    // Android may resume the next app before MainActivity.onStop. Preserve that
-                    // resume when hiding our own activity, while still discarding pre-lock events.
-                    val invalidBefore = when {
-                        !screenAvailable -> now
-                        lastScreenReset > sampledAt -> lastScreenReset
-                        else -> null
-                    }
-                    clearForeground(invalidBefore)
-                    openingCheckAt = null
-                }
-                val events = if (interactive && (needsContext || openingCheckAt?.let { now >= it } == true || now - lastSample >= 5_000)) {
-                    source.queryEvents((now - 20_000).coerceAtLeast(0L), now).also { sampleForeground(now, it) }
+                val previousStart = foreground.startedAt
+                val events = if (interactive && (optedIn() || request != null || windowActive ||
+                        elapsed - lastSample >= 5_000L)) {
+                    source.queryEvents((now - 20_000L).coerceAtLeast(0L), now).also { sampleForeground(now, it) }
                 } else null
+                if (!screenAvailable) foreground.reset(now)
+                if (!interactive || !screenAvailable) detectedForeground = null
+                val target = currentTarget(apps).takeIf { interactive }
+                sessionDuration = foreground.age(elapsed).takeIf { target != null }
+                foregroundSelected = detectedForeground in apps
+                if (target == null) openingCheckAt = null
+                else if (foreground.startedAt != previousStart || lastOpening != foreground.startedAt) {
+                    lastOpening = foreground.startedAt
+                    openingCheckAt = foreground.startedElapsed?.plus(InterventionTiming.active.openingDelay)
+                }
+                if (!windowActive) manualOverlay = false
                 if (windowActive && (!interactive || !overlay.canShow() || currentTarget(apps) != overlay.showingAbove ||
                         overlayRemoval.getAndSet(null) != null ||
                         (!optedIn() && !manualOverlay))) {
@@ -165,7 +178,6 @@ class HabitMonitorService : Service() {
                 } else if (!windowActive) overlayRemoval.set(null)
                 if (request != null && SystemClock.elapsedRealtime() >= request.due &&
                     overlayTest.compareAndSet(request, null)) {
-                    val target = currentTarget(apps)
                     overlayError = when {
                         !interactive -> "Cliperoo is visible or the device is locked"
                         target == null -> "Foreground is unknown or outside selected, eligible apps"
@@ -175,34 +187,37 @@ class HabitMonitorService : Service() {
                             overlay.lastError ?: if (!manualOverlay) "An appearance is already active" else null
                         }
                     }
+                    overlayResult = if (overlayError == null) "Preview shown" else "Preview rejected"
                 }
-                if (events != null) {
-                    val opening = events.events.filter {
-                        it.timestampMs > cursor && it.packageName in apps && it.type == UsageTransitionType.FOREGROUND_RESUMED
-                    }.maxByOrNull { it.timestampMs }
+                if (events != null && request == null && !manualOverlay) {
                     lastError = if (events.queryFailed) "Android usage event query failed" else null
-                    opening?.let {
-                        cursor = it.timestampMs
-                        lastOpening = it.timestampMs
-                        openingCheckAt = it.timestampMs + InterventionTiming.active.openingDelay
-                    }
-                    val openingCheckDue = openingCheckAt?.let { now >= it } == true
-                    if (openingCheckDue) openingCheckAt = null
-                    if (apps.isNotEmpty() && (opening != null || openingCheckDue || now - lastSample >= 15_000) &&
+                    val openingDue = openingCheckAt?.let { elapsed >= it } == true
+                    if (openingDue) openingCheckAt = null
+                    if (apps.isNotEmpty() && (openingDue || elapsed >= nextEvaluation) &&
                         (!BuildConfig.DEBUG || gateway.checkpoint().manualTestStrain == null)) {
-                        lastEvaluation = gateway.evaluateFromBackground(apps)
-                        lastSample = now
+                        lastEvaluation = gateway.evaluateFromBackground(apps, account)
+                        lastSample = elapsed
+                        val retry = lastEvaluation?.intervention == DELIVERY_UNAVAILABLE
+                        nextEvaluation = elapsed + when {
+                            target == null -> 15_000L
+                            retry -> 1_000L
+                            else -> 5_000L
+                        }
                     }
                 }
-                val pollInterval = if (overlay.showingAbove != null || overlayTest.get() != null) 350L else 5_000L
-                val untilOpening = openingCheckAt?.minus(System.currentTimeMillis())?.coerceAtLeast(1L)
+                val pollInterval = when {
+                    overlay.showingAbove != null || overlayTest.get() != null -> 350L
+                    optedIn() -> 1_000L
+                    else -> 5_000L
+                }
+                val untilOpening = openingCheckAt?.minus(SystemClock.elapsedRealtime())?.coerceAtLeast(1L)
                 withTimeoutOrNull(minOf(pollInterval, untilOpening ?: pollInterval)) { wakeMonitor.receive() }
             }
         }
         return START_NOT_STICKY
     }
 
-    private var manualOverlay = false
+    @Volatile private var manualOverlay = false
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -217,6 +232,8 @@ class HabitMonitorService : Service() {
         overlayTest.set(null)
         overlay.remove()
         detectedForeground = null
+        foregroundSelected = false
+        sessionDuration = null
         overlayWindowState = "Hidden"
         job.cancel()
         super.onDestroy()
@@ -248,6 +265,12 @@ class HabitMonitorService : Service() {
             overlayTest.set(null)
             wakeMonitor.trySend(Unit)
         }
+        @Volatile internal var foregroundSelected = false
+            private set
+        @Volatile internal var sessionDuration: Long? = null
+            private set
+        @Volatile internal var overlayResult: String? = null
+            private set
         @Volatile internal var lastOpening: Long? = null
         @Volatile internal var lastEvaluation: BehavioralSnapshot? = null
         @Volatile internal var lastError: String? = null

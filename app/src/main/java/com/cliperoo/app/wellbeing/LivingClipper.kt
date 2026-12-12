@@ -36,22 +36,6 @@ internal object LivingClipperPreference {
     }
 }
 
-/** Fold foreground transitions in timestamp order. An unknown foreground never qualifies. */
-internal fun overlayForeground(events: List<UsageEventRecord>, starting: String? = null): String? {
-    var active = starting
-    events.sortedBy { it.timestampMs }.forEach { event ->
-        when (event.type) {
-            UsageTransitionType.FOREGROUND_RESUMED -> active = event.packageName
-            UsageTransitionType.FOREGROUND_PAUSED, UsageTransitionType.ACTIVITY_STOPPED ->
-                if (active == event.packageName) active = null
-            UsageTransitionType.SCREEN_NON_INTERACTIVE, UsageTransitionType.KEYGUARD_SHOWN,
-            UsageTransitionType.DEVICE_SHUTDOWN, UsageTransitionType.DEVICE_STARTUP -> active = null
-            UsageTransitionType.SCREEN_INTERACTIVE -> Unit
-        }
-    }
-    return active
-}
-
 private val sensitivePackage = Regex(
     "bank|wallet|payment|paypal|venmo|cashapp|revolut|wise|finance|credit|broker|crypto|" +
         "hsbc|barclays|natwest|wellsfargo|jpmc|chase|citibank|americanexpress|banca|raiffeisen|btpay|" +
@@ -136,6 +120,7 @@ internal class LivingClipperWindow(private val context: Context) {
             lastError = "Permission, screen or foreground unavailable"
             return false
         }
+        val account = wellbeingAccount(context)
         try {
             val maxOpacity = if (Build.VERSION.SDK_INT >= 31) {
                 context.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
@@ -187,7 +172,7 @@ internal class LivingClipperWindow(private val context: Context) {
                     View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
                 val strip = questionControls(width) { choice ->
                     if (root !== view || controls == null) return@questionControls
-                    if (!canShow() || choice == null) {
+                    if (!canShow() || account != wellbeingAccount(context) || choice == null) {
                         finish(view, animate)
                         return@questionControls
                     }
