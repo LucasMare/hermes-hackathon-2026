@@ -34,3 +34,29 @@ firebase emulators:exec --project cliperoo-rules-test --only firestore "npm --pr
 # Only after approval
 firebase deploy --project hermes-hackathon-3ad7a --only firestore:rules,firestore:indexes
 ```
+
+## Verification for the development branch
+
+The previous local integration at 0c7b327 was published as feat/final-integration before code changes. The development branch is feat/cliperoo-post-integration. The current debug APK uses LIVE usage and LIVE social, application ID com.cliperoo.app. Its signing key matched the installed Android 15 application. ADB installed it in place without clearing data. The physical Samsung displayed live habits and live CLIP ready, with Usage Access allowed. Android initially reported notifications denied. After enabling them, the OS showed granted permission, channel importance 3, test notification 3002 and an AndroidX WorkManager system job. This confirms posting to Android. It does not confirm visual appearance on every device or an automatic usage-triggered notification.
+
+| Check | Result |
+|---|---|
+| Baseline DEMO and LIVE | 55 tests per build |
+| Contextual notifications | 57 tests per build |
+| Live CLIP observation | 60 tests per build |
+| Final DEMO and LIVE | 64 tests each, no errors, failures or skips |
+| Firestore emulator | 9 passed including host listener join and cancellation, atomic two-Paper exchange, private access, photo size and immutability |
+| Android lint | Zero errors and eight warnings in an isolated JDK 17 source copy. Warnings cover version suggestions, modifier order and allowBackup |
+| Android 14 Robolectric | Notification permission denial and posting, lossless shape exports, rendered peer bytes, account-specific library, signature selection, demo consent, Archive and activity relaunch passed. Missing Firebase forced LIVE also passed |
+
+The emulator logged expression-budget messages for some expected denied writes. All positive fixtures, including maximum photo payloads and legacy eight-sticker Papers, succeeded. The rules have not been deployed as part of these tests.
+
+Run the Android simulations with JDK 17 and ANDROID_HOME set using `bash scripts/android-smoke/run.sh`. This creates a temporary Android project without the team's Firebase configuration and prints its report directory. It initializes WorkManager through a test application because Robolectric does not run the device startup provider. The simulated image test uses generated bitmap fixtures rather than a physical gallery selection.
+
+For each mode run `./gradlew assembleDebug testDebugUnitTest -Pcliperoo.usage=LIVE -Pcliperoo.social=LIVE` or replace both LIVE values with DEMO. The main project selects JDK 25. On machines with only a system JRE, use the JDK environment settings in MVP_VERIFICATION.md. Keep google-services.json local.
+
+### Device checks still required
+
+1. Verify the test notification visually outside Cliperoo and tap Home. Observe a real escalating usage episode, quiet nights, foreground suppression and a second evaluation after reboot. Do not expect an immediate alert.
+2. With two phones verify automatic join, both consent orders, cancellation, expiry, listener recovery after reconnect and exactly one memory on each side.
+3. After approved deployment, choose a large, rotated gallery image. Try every shape, no border and colored borders. Place and resize the photo, select it as a seal and save. Relaunch both apps, exchange, edit the live Paper and delete the gallery source. Verify the old memory and received sticker still render. Recheck a pre-update memory.

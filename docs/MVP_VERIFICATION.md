@@ -1,3 +1,5 @@
+> Historical integration checkpoint. See [current verification](POST_INTEGRATION.md) for the updated APK and device results.
+
 # Cliperoo combined debug build
 
 **Local integration branch** — `feat/final-integration` from `origin/main` at `19d55d8`. Local main was left unchanged. The two original untracked files are committed on `backup/pre-final-19d55d8` at `1590ff6`. No remote writes or Firebase deployment.
