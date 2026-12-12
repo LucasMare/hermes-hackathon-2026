@@ -69,6 +69,7 @@ fun AppsScreen(
             )
         }
 
+        ClipperAlertSettings(controller.wellbeing.mode == Mode.LIVE)
         // Explicit no-limits reassurance
         Surface(
             modifier = Modifier.fillMaxWidth(),

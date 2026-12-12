@@ -65,7 +65,7 @@ private enum class CliperooTab(val label: String) {
 }
 
 @Composable
-fun CliperooApp(controller: AppController) {
+fun CliperooApp(controller: AppController, openHome: Int = 0) {
     val state by controller.state.collectAsStateWithLifecycle()
     val socialStatus by controller.session.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -87,6 +87,12 @@ fun CliperooApp(controller: AppController) {
         showOnboarding = false
     }
     var currentTab by rememberSaveable { mutableStateOf(CliperooTab.HOME.name) }
+    LaunchedEffect(openHome) {
+        if (openHome > 0) {
+            currentTab = CliperooTab.HOME.name
+            showOnboarding = false
+        }
+    }
     var hasUnsavedLiveChanges by rememberSaveable { mutableStateOf(false) }
     var lastLiveSaveConfirmed by remember { mutableStateOf(false) }
     var pendingLeaveTab by remember { mutableStateOf<CliperooTab?>(null) }

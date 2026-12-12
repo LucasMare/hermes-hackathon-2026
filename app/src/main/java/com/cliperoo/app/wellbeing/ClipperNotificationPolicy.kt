@@ -32,13 +32,13 @@ class ClipperNotificationPolicy(
         nowMs: Long,
         isAppInForeground: Boolean,
     ): ClipperNotificationMessage? {
-        if (isAppInForeground) return null
+        if (isAppInForeground || !snapshot.wellbeing.available) return null
         if (snapshot.availability != MonitoringAvailability.ACTIVE) return null
 
         val mood = snapshot.wellbeing.mood
         if (mood == ClipperMood.HAPPY) return null
 
-        if (lastNotifiedAtMs != null && (nowMs - lastNotifiedAtMs) in 0L until minCooldownMs) {
+        if (lastNotifiedAtMs != null && nowMs - lastNotifiedAtMs < minCooldownMs) {
             // Allow breaking cooldown only if mood escalated sharply to EXHAUSTED from a milder tier?
             // Keep strict cooldown by default so Clipper never feels nagging.
             return null

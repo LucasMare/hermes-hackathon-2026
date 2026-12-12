@@ -133,37 +133,22 @@ class AndroidWellbeingGateway(
     fun loadSelectableAppOptions(currentlySelected: Set<String> = emptySet()): List<AppOption> =
         appCatalog.loadSelectableAppOptions(currentlySelected)
 
-    fun schedulePeriodicBackgroundRefresh(intervalMinutes: Long = 30L): Boolean =
-        WellbeingPeriodicScheduler.scheduleIfDeclared(appContext, intervalMinutes)
-
-    fun cancelPeriodicBackgroundRefresh() {
-        WellbeingPeriodicScheduler.cancel(appContext)
-    }
-
     fun resetBehavioralState() {
         coordinator.resetState()
     }
 
-    internal fun evaluateFromBackground(): BehavioralSnapshot {
+    internal fun evaluateFromBackground(apps: Set<String>): BehavioralSnapshot {
         val saved = coordinator.loadSavedCheckpoint()
         val previous = WellbeingState(
             strain = kotlin.math.round(saved.rawStrain).toInt().coerceIn(0, 100),
             available = true,
         )
         return coordinator.evaluateBlocking(
-            selectedApps = saved.lastTrackedSelectedApps,
+            selectedApps = apps,
             previous = previous,
-            isAppInForeground = isCliperooInForeground(),
+            isAppInForeground = ClipperWorker.visible,
             notifyIfEligible = true,
         )
-    }
-
-    private fun isCliperooInForeground(): Boolean = try {
-        val info = android.app.ActivityManager.RunningAppProcessInfo()
-        android.app.ActivityManager.getMyMemoryState(info)
-        info.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-    } catch (_: Exception) {
-        false
     }
 
     companion object {

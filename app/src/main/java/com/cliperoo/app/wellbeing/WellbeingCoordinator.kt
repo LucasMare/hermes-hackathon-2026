@@ -56,7 +56,7 @@ class WellbeingCoordinator(
     private val notificationPolicy: ClipperNotificationPolicy = ClipperNotificationPolicy(),
     private val notifier: ClipperNotifier = NoOpClipperNotifier,
 ) {
-    private val stateLock = Any()
+    private companion object { val stateLock = Any() }
     private val mutableSnapshot = MutableStateFlow(
         BehavioralSnapshot(
             wellbeing = WellbeingState(strain = 0, available = false),
@@ -131,7 +131,8 @@ class WellbeingCoordinator(
         }
 
         var nextCheckpoint = outcome.nextCheckpoint
-        if (notifyIfEligible) {
+        if (notifyIfEligible && outcome.snapshot.availability == MonitoringAvailability.ACTIVE &&
+            outcome.nextCheckpoint.rawStrain > stored.rawStrain) {
             val message = notificationPolicy.evaluate(
                 snapshot = outcome.snapshot,
                 previousNotifiedMood = stored.lastNotifiedMood,
