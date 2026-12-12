@@ -42,6 +42,8 @@ import kotlinx.coroutines.launch
     Text("Connected · ${observed[2]}")
     Text("Last transfer · ${observed[3].ifBlank { "none" }}")
     Text("Last transport error · ${observed[4].ifBlank { "none" }}")
+    Text("Bluetooth stage · ${ProximityDiagnostics.stage}")
+    state.error?.let { Text("Invitation sync · $it") }
     Text("Invitation expires · ${state.preview?.invitation?.expiresAt ?: "none"}")
     if (state.code != null && !state.completed) {
         TextButton(enabled = !state.loading, onClick = { scope.launch { controller.session.cancel() } }) {
