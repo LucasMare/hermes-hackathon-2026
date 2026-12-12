@@ -85,6 +85,7 @@ data class InstalledAppInfo(
     val displayName: String,
     val isInstalled: Boolean,
     val isSuggestedDistractor: Boolean,
+    val isLaunchable: Boolean = false,
 )
 
 /**

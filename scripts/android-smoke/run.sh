@@ -23,4 +23,4 @@ tasks.withType<Test>().configureEach {
 }
 GRADLE
 ./gradlew --no-daemon --max-workers=3 testDebugUnitTest --tests 'com.cliperoo.app.*SmokeTest' -Pcliperoo.usage=LIVE -Pcliperoo.social=DEMO
-./gradlew --no-daemon --max-workers=3 testDebugUnitTest --tests com.cliperoo.app.SmokeTest -Pcliperoo.usage=LIVE -Pcliperoo.social=LIVE
+./gradlew --no-daemon --max-workers=3 testDebugUnitTest --tests com.cliperoo.app.SmokeTest --tests com.cliperoo.app.OnboardingSmokeTest -Pcliperoo.usage=LIVE -Pcliperoo.social=LIVE

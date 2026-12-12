@@ -21,6 +21,14 @@ import org.robolectric.annotation.LooperMode
 // Robolectric does not run AndroidX Startup's WorkManager provider.
 class TestApp : Application(), Configuration.Provider {
     override val workManagerConfiguration get() = Configuration.Builder().build()
+
+    override fun onCreate() {
+        super.onCreate()
+        // The JVM sandbox reuses AndroidX classes while replacing the Application between tests.
+        org.robolectric.util.ReflectionHelpers.setStaticField(
+            androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory::class.java, "_instance", null,
+        )
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -34,7 +42,7 @@ class SmokeTest {
         val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
         ui.waitUntil(7500) {
             main.idleFor(java.time.Duration.ofMillis(120))
-            ui.onAllNodesWithText("Continue to My Paper").fetchSemanticsNodes().isNotEmpty()
+            ui.onAllNodesWithText("Meet Clipper").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -45,9 +53,18 @@ class SmokeTest {
         ui.waitForIdle()
     }
 
+    private fun finishWelcome() {
+        click("Continue")
+        for (permission in listOf("Usage Access", "Display over other apps", "Notifications")) {
+            if (ui.onAllNodesWithText(permission).fetchSemanticsNodes().isNotEmpty()) click("Skip")
+        }
+        click("Continue")
+        click("Meet your Clipper")
+    }
+
     @Test fun fiveSettingsTitleTapsOpenDeveloperTools() {
-        click("Continue to My Paper")
-        click("Settings")
+        finishWelcome()
+        ui.onNodeWithContentDescription("Settings").performClick()
         val title = ui.onNode(hasText("Settings") and hasClickAction())
         repeat(4) { title.performClick() }
         ui.onNodeWithText("Developer Tools").assertDoesNotExist()
@@ -125,7 +142,7 @@ class SmokeTest {
                 ui.mainClock.advanceTimeBy(120)
                 ui.onAllNodesWithContentDescription("Cliperoo startup logo").fetchSemanticsNodes().isEmpty()
             }
-            click("Continue to My Paper")
+            finishWelcome()
             ui.onNodeWithText("Opening your Paper…").assertIsDisplayed()
             ui.onNode(hasContentDescription(" paper", substring = true) and hasClickAction()).assertDoesNotExist()
             profileGate.complete(Unit)
@@ -147,7 +164,7 @@ class SmokeTest {
     }
 
     @Test fun clipperMaterialTogglesOnMyPaperAndSurvivesRecreation() {
-        click("Continue to My Paper")
+        finishWelcome()
         if (BuildConfig.SOCIAL_MODE == "LIVE") {
             ui.waitUntil(5000) { ui.onAllNodesWithText("requires Firebase configuration", substring = true).fetchSemanticsNodes().isNotEmpty() }
             ui.onNodeWithContentDescription("Plastic Clipper", substring = true).assertDoesNotExist()
@@ -172,7 +189,7 @@ class SmokeTest {
 
     @Test fun integratedNavigationAndRestart() {
         screenshot("onboarding")
-        click("Continue to My Paper")
+        finishWelcome()
         val app = ui.activity.applicationContext
         if (BuildConfig.SOCIAL_MODE == "LIVE") {
             click("Clip-it")
@@ -180,7 +197,7 @@ class SmokeTest {
             ui.onNodeWithText("Preview demo CLIP").assertDoesNotExist()
             return
         }
-        click("Settings")
+        ui.onNodeWithContentDescription("Settings").performClick()
         screenshot("settings")
         click("Developer tools")
         click("Wellbeing")
@@ -366,7 +383,7 @@ class SmokeTest {
         val host = com.cliperoo.app.core.AppController(store, com.cliperoo.app.wellbeing.DemoWellbeing(),
             FirebaseSocialGateway(InMemorySocialBackend(cloud)))
         ui.runOnUiThread { ui.activity.setContent { com.cliperoo.app.ui.CliperooApp(host) } }
-        click("Continue to My Paper")
+        finishWelcome()
         screenshot("degraded-paper")
         fun waitForCard(expected: String? = null): com.cliperoo.app.core.ClipInvitation {
             val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())

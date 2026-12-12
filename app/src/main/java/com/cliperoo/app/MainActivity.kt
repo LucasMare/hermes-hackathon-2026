@@ -106,7 +106,11 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                startup.filterIsInstance<AppStartup.Ready>().first().controller.refresh()
+                val controller = startup.filterIsInstance<AppStartup.Ready>().first().controller
+                val settings = getSharedPreferences("cliperoo_ui", MODE_PRIVATE)
+                if (settings.getBoolean("privacy_explained_v2", false) && settings.getBoolean("habits_enabled", true)) {
+                    controller.refresh()
+                }
             }
         }
     }

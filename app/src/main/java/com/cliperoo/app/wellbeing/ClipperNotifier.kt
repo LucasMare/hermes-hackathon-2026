@@ -41,7 +41,7 @@ class AndroidClipperNotifier(
 
     override fun notify(message: ClipperNotificationMessage): Boolean {
         val options = AlertOptions.effective(appContext)
-        if (ClipperWorker.visible || !options.permits(
+        if (ClipperWorker.visible || !options.nativeReminders || !options.permits(
                 BuildConfig.USAGE_MODE == "LIVE", true, LocalTime.now().hour) ||
             NotificationResponses.snoozed(appContext) ||
             appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive != true ||
