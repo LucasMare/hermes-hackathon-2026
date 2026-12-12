@@ -104,6 +104,7 @@ class FirestoreSocialBackend(
                     FirestoreFields.UPDATED_AT to FieldValue.serverTimestamp()
                 )
                 tx.set(userRef, payload)
+                Unit
             }.await()
 
             val refreshed = userRef.get(Source.SERVER).await()
@@ -123,10 +124,7 @@ class FirestoreSocialBackend(
     ): InvitationRecord = runFirebaseCall("Failed to create CLIP invitation") {
         val inviteRef = firestore.collection(FirestorePaths.CLIP_INVITATIONS).document(code)
         firestore.runTransaction<Unit> { tx ->
-            val existing = tx.get(inviteRef)
-            if (existing.exists()) {
-                throw SocialException.SyncFailed("Invitation code already exists; please retry.")
-            }
+            // Rules reject overwrites. Reading a nonexistent invitation is intentionally denied.
             val payload = hashMapOf<String, Any?>(
                 FirestoreFields.CODE to code,
                 FirestoreFields.CREATOR_UID to creatorUid,
@@ -142,6 +140,7 @@ class FirestoreSocialBackend(
                 FirestoreFields.COMPLETED_AT to null
             )
             tx.set(inviteRef, payload)
+            Unit
         }.await()
 
         val created = inviteRef.get(Source.SERVER).await()

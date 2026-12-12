@@ -270,3 +270,16 @@ test('self-CLIP, third-party join, one-party completion, snapshot spoofing, and 
     status: 'JOINED'
   }));
 });
+
+test('Android create transaction succeeds once and rejects code reuse', async () => {
+  const db = testEnv.authenticatedContext('alice').firestore();
+  const code = 'ABCDEFGHJKMNPQ29';
+  const ref = doc(db, 'clipInvitations', code);
+  await assertSucceeds(runTransaction(db, async tx => {
+    tx.set(ref, openInviteDoc(code, 'alice', snapshot('alice','Alice','moon')));
+  }));
+  await assertFails(runTransaction(db, async tx => {
+    tx.set(ref, openInviteDoc(code, "alice", snapshot("alice","Changed","cat")));
+  }));
+  assert.equal((await getDoc(ref)).data().creatorSnapshot.name, "Alice");
+});
