@@ -33,6 +33,7 @@ fun AppsScreen(
     state: LocalState,
     controller: AppController,
     onPrivacy: () -> Unit,
+    onDeveloper: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val gateway = controller.wellbeing as? AndroidWellbeingGateway
@@ -50,6 +51,7 @@ fun AppsScreen(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineLarge)
         androidx.compose.material3.TextButton(onClick = onPrivacy) { Text("Permissions & privacy") }
+        com.cliperoo.app.ui.DeveloperToolsEntry(onDeveloper)
         ClipperAlertSettings(controller.wellbeing.mode == Mode.LIVE)
         androidx.compose.material3.HorizontalDivider()
         Text("Selected applications", style = MaterialTheme.typography.titleLarge)

@@ -67,6 +67,25 @@ class WellbeingCoordinatorTest {
     private val t0 = 1_700_000_000_000L
     private val selected = setOf("com.instagram.android")
 
+    @Test fun manualTestSurvivesProcessRestartAndPausesBothEvaluationPaths() {
+        val store = InMemoryCheckpointStore(BehavioralCheckpoint(rawStrain = 12.0))
+        val clock = FakeClockProvider(t0)
+        val notifier = RecordingNotifier()
+        fun coordinator(debug: Boolean) = WellbeingCoordinator(
+            FakeUsageAccessChecker(UsageAccessStatus.DENIED), FakeUsageEventSource(), store,
+            clock, notifier = notifier, allowManualTest = debug
+        )
+        coordinator(true).setManualTest(140)
+        val rebuilt = coordinator(true)
+        assertEquals(100, rebuilt.evaluateBlocking(selected, WellbeingState(), false, true).wellbeing.strain)
+        assertTrue(notifier.sent.isEmpty())
+        assertFalse(coordinator(false).evaluateBlocking(selected, WellbeingState()).wellbeing.available)
+        rebuilt.setManualTest(null)
+        assertEquals(null, store.load().manualTestStrain)
+        assertEquals(12.0, store.load().rawStrain, 0.0)
+        assertFalse(rebuilt.evaluateBlocking(selected, WellbeingState()).wellbeing.available)
+    }
+
     @Test
     fun missingPermissionMarksUnavailableWithoutFalsePenalty() {
         val access = FakeUsageAccessChecker(UsageAccessStatus.DENIED)

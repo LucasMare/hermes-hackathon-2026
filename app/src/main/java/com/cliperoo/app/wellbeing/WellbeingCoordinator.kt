@@ -55,6 +55,7 @@ class WellbeingCoordinator(
     private val engine: DigitalStrainEngine = DigitalStrainEngine(),
     private val notificationPolicy: ClipperNotificationPolicy = ClipperNotificationPolicy(),
     private val notifier: ClipperNotifier = NoOpClipperNotifier,
+    private val allowManualTest: Boolean = false,
 ) {
     private companion object { val stateLock = Any() }
     private val mutableSnapshot = MutableStateFlow(
@@ -78,6 +79,12 @@ class WellbeingCoordinator(
     ): BehavioralSnapshot = synchronized(stateLock) {
         val nowMs = clockProvider.currentTimeMillis()
         val stored = checkpointStore.load()
+
+        if (allowManualTest && stored.manualTestStrain != null) {
+            return BehavioralSnapshot(WellbeingState(stored.manualTestStrain), MonitoringAvailability.MANUAL_TEST,
+                explanation = "Local manual test. Automatic evaluation is paused.", evaluatedAtMs = nowMs)
+                .also { mutableSnapshot.value = it }
+        }
 
         when (usageAccessChecker.checkUsageAccess()) {
             UsageAccessStatus.DENIED -> {
@@ -161,6 +168,20 @@ class WellbeingCoordinator(
         checkpointStore.save(nextCheckpoint)
         mutableSnapshot.value = outcome.snapshot
         return outcome.snapshot
+    }
+
+    internal fun updateCheckpoint(transform: (BehavioralCheckpoint) -> BehavioralCheckpoint) = synchronized(stateLock) {
+        checkpointStore.save(transform(checkpointStore.load()))
+    }
+
+    internal fun setManualTest(strain: Int?) {
+        check(allowManualTest)
+        updateCheckpoint { saved ->
+            if (strain != null) saved.copy(manualTestStrain = strain.coerceIn(0, 100))
+            else saved.copy(manualTestStrain = null, lastProcessedAtMs = clockProvider.currentTimeMillis(),
+                lastElapsedRealtimeMs = clockProvider.elapsedRealtimeMillis(), lastBootCount = clockProvider.bootCount(),
+                activeSessionPackage = null, activeSessionStartMs = null, continuousSelectedMinutes = 0.0)
+        }
     }
 
     fun loadSavedCheckpoint(): BehavioralCheckpoint = synchronized(stateLock) {

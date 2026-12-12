@@ -60,7 +60,8 @@ private enum class CliperooTab(val label: String) {
     PAPER("Paper"),
     CLIP("Let’s CLIP"),
     ARCHIVE("Archive"),
-    APPS("Settings")
+    APPS("Settings"),
+    DEVELOPER("Developer Tools")
 }
 
 @Composable
@@ -154,7 +155,9 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                 }
             }
 
-            BackHandler(enabled = activeTab != CliperooTab.HOME) { requestTabChange(CliperooTab.HOME) }
+            BackHandler(enabled = activeTab != CliperooTab.HOME) {
+                requestTabChange(if (activeTab == CliperooTab.DEVELOPER) CliperooTab.APPS else CliperooTab.HOME)
+            }
             Scaffold(
                 containerColor = CliperooColors.DeskBackground,
                 bottomBar = {
@@ -183,7 +186,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                             CliperooTab.PAPER -> PaperInkIcon(tint = iconTint, filled = selected)
                                             CliperooTab.CLIP -> ClipInkIcon(tint = CliperooColors.SageDeep, size = 30.dp, filled = true)
                                             CliperooTab.ARCHIVE -> ArchiveInkIcon(tint = iconTint, filled = selected)
-                                            CliperooTab.APPS -> AppsInkIcon(tint = iconTint, filled = selected)
+                                            CliperooTab.APPS, CliperooTab.DEVELOPER -> AppsInkIcon(tint = iconTint, filled = selected)
                                         }
                                     },
                                     label = {
@@ -277,7 +280,9 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                                     },
                                     onOpenClip = { requestTabChange(CliperooTab.CLIP) }
                                 )
+                                CliperooTab.DEVELOPER -> DeveloperTools(controller) { requestTabChange(CliperooTab.APPS) }
                                 CliperooTab.APPS -> AppsScreen(
+                                    onDeveloper = { requestTabChange(CliperooTab.DEVELOPER) },
                                     onPrivacy = { showOnboarding = true },
                                     state = state,
                                     controller = controller

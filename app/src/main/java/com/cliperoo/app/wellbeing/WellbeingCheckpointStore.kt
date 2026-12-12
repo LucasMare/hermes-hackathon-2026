@@ -98,6 +98,7 @@ internal object CheckpointJson {
             val parsedMood = ClipperMood.entries.firstOrNull { it.name == moodName }
 
             BehavioralCheckpoint(
+                manualTestStrain = o.optNullableInt("manualTestStrain")?.coerceIn(0, 100),
                 rawStrain = o.optDouble("rawStrain", 0.0).coerceIn(0.0, 100.0),
                 lastProcessedAtMs = o.optNullableLong("lastProcessedAtMs"),
                 lastElapsedRealtimeMs = o.optNullableLong("lastElapsedRealtimeMs"),
@@ -126,6 +127,7 @@ internal object CheckpointJson {
             checkpoint.lastOpeningByPackageMs.forEach { (pkg, ts) -> put(pkg, ts) }
         }
         val o = JSONObject()
+            .put("manualTestStrain", checkpoint.manualTestStrain ?: JSONObject.NULL)
             .put("rawStrain", checkpoint.rawStrain.coerceIn(0.0, 100.0))
             .put("lastProcessedAtMs", checkpoint.lastProcessedAtMs ?: JSONObject.NULL)
             .put("lastElapsedRealtimeMs", checkpoint.lastElapsedRealtimeMs ?: JSONObject.NULL)

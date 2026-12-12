@@ -43,6 +43,7 @@ class AndroidWellbeingGateway(
         engine = DigitalStrainEngine(config = config),
         notificationPolicy = ClipperNotificationPolicy(),
         notifier = notifier,
+        allowManualTest = com.cliperoo.app.BuildConfig.DEBUG,
     )
 
     private val syncExecutor by lazy {
@@ -132,6 +133,15 @@ class AndroidWellbeingGateway(
 
     fun loadSelectableAppOptions(currentlySelected: Set<String> = emptySet()): List<AppOption> =
         appCatalog.loadSelectableAppOptions(currentlySelected)
+
+    internal fun checkpoint() = coordinator.loadSavedCheckpoint()
+    internal fun setManualTest(strain: Int?) = coordinator.setManualTest(strain)
+    internal fun resetStrain() = coordinator.updateCheckpoint {
+        it.copy(rawStrain = 0.0, manualTestStrain = it.manualTestStrain?.let { 0 })
+    }
+    internal fun resetCooldown() = coordinator.updateCheckpoint {
+        it.copy(lastNotifiedAtMs = null, lastNotifiedMood = null)
+    }
 
     fun resetBehavioralState() {
         coordinator.resetState()

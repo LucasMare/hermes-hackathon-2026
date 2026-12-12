@@ -12,12 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.cliperoo.app.BuildConfig
 import com.cliperoo.app.wellbeing.*
 
 @Composable
 internal fun ClipperAlertSettings(live: Boolean) {
-    if (!live && !BuildConfig.DEBUG) return
+    if (!live) return
     val context = LocalContext.current
     val access = remember(context) { AndroidUsageAccessChecker(context) }
     val notifier = remember(context) { AndroidClipperNotifier(context) }
@@ -62,12 +61,6 @@ internal fun ClipperAlertSettings(live: Boolean) {
                     .onFailure { feedback = "Open Android Settings → Apps → Cliperoo → Notifications." }
             }) { Text("Allow notifications in settings") }
         }
-        var developer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-        if (BuildConfig.DEBUG) TextButton(onClick = { developer = !developer }) { Text("Developer tools") }
-        if (BuildConfig.DEBUG && developer) OutlinedButton(onClick = {
-            feedback = if (notifier.test()) "Test posted. Check the notification shade."
-                else "Test blocked. Check permission and the Clipper channel."
-        }) { Text("Developer • Test notification") }
         if (feedback.isNotEmpty()) Text(feedback, style = MaterialTheme.typography.bodySmall)
     }
 }

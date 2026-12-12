@@ -89,3 +89,12 @@ The following source, test and configuration files changed between the preserved
 - `firebase-tests/firestore.rules.test.mjs`
 - `firestore.rules`
 - `scripts/android-smoke/SmokeTest.kt`
+
+## V3 checkpoint 1
+
+Development continues on `feat/cliperoo-v3`, based on the published product-polish tip. The pre-existing untracked `firebase-tests/package-lock.json` is left in the worktree.
+
+- Settings opens a dedicated debug-source-set console. Release compiles empty entry points. The Wellbeing section persists a device-scoped manual override and uses the real local behavioral checkpoint. The override pauses genuine evaluation, including worker evaluation. Resume drops the override and rebases the real cursor, preserving the underlying real strain. In LIVE mode manually chosen visual condition is visible on the Paper and eligible for the existing frozen snapshot. Raw history stays on the device.
+- Synthetic events advance a separate in-memory timeline through `DigitalStrainEngine`. Reset clears that timeline independently of real Android history. The notification section can post a native test and clear the global cooldown.
+- The next checkpoint is interactive notification responses and diagnostics. Near-real-time monitoring, BLE and remote exchange prevention, authentication switching, and server inspection are still open. Production rules remain at the previously documented incompatible version.
+- Changed files are the build-variant Developer Tools entry points, Settings and app navigation, the Android wellbeing gateway and checkpoint classes, and the coordinator regression test. The regression covers persistence across coordinator re-creation, paused background evaluation, and resuming real behavior.
