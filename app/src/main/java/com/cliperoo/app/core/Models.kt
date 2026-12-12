@@ -8,11 +8,15 @@ data class Sticker(val id: String, val x: Float, val y: Float, val rotation: Flo
 data class Paper(
     val style: String = "cream",
     val stickers: List<Sticker> = emptyList(),
-    val photos: List<PhotoSticker> = emptyList()
+    val photos: List<PhotoSticker> = emptyList(),
+    val baseColor: String? = null
 ) {
     init { require(photos.size <= PhotoSticker.MAX_COUNT) }
     val full get() = stickers.size + photos.size >= 8
 }
+val paperDesigns = listOf("classic", "notebook", "grid", "dotted", "vintage", "blueprint")
+internal fun String?.validPaperColor(): String? = this?.takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) }
+
 data class Profile(val id: String = UUID.randomUUID().toString(), val name: String = "", val signature: String = "moon", val paper: Paper = Paper())
 data class WellbeingState(val strain: Int = 0, val available: Boolean = true) {
     val condition: Int get() = 100 - strain.coerceIn(0, 100)

@@ -1,5 +1,6 @@
 package com.cliperoo.app.data
 
+import com.cliperoo.app.core.validPaperColor
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PhotoSticker
 import com.cliperoo.app.core.StickerImage
@@ -539,7 +540,7 @@ internal fun parsePaper(map: Map<String, Any?>): Paper {
         val image = StickerImage.fromBytes((photo["image"] as Blob).toBytes())
         PhotoSticker(image, number("x"), number("y"), number("scale"), number("rotation"))
     }
-    return Paper(style, stickers, photos)
+    return Paper(style, stickers, photos, (map["baseColor"] as? String).validPaperColor())
 }
 
 internal fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>(
@@ -553,6 +554,7 @@ internal fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>
         ).apply { if (sticker.scale != 1f) put("scale", sticker.scale.toDouble()) }
     }
 ).apply {
+    paper.baseColor?.let { put("baseColor", it) }
     if (paper.photos.isNotEmpty()) put("photos", paper.photos.map {
         mapOf("image" to Blob.fromBytes(it.image.bytes()), "x" to it.x.toDouble(),
             "y" to it.y.toDouble(), "rotation" to it.rotation.toDouble(), "scale" to it.scale.toDouble())

@@ -7,7 +7,7 @@ service cloud.firestore {
     }
 
     function isValidStyle(style) {
-      return style in ['cream', 'sage', 'rose'];
+      return style in ['cream', 'sage', 'rose', 'classic', 'notebook', 'grid', 'dotted', 'vintage', 'blueprint'];
     }
 
     function isValidStickerId(id) {
@@ -47,7 +47,9 @@ service cloud.firestore {
     function isValidPaper(paper) {
       let items = paper.stickers;
       let n = items.size();
-      return paper.keys().hasOnly(['style', 'stickers', 'photos'])
+      return paper.keys().hasOnly(['style', 'stickers', 'photos', 'baseColor'])
+        && paper.get('baseColor', '#FFFDF7') is string
+        && paper.get('baseColor', '#FFFDF7').matches('^#[0-9A-Fa-f]{6}$')
         && validPhotos(paper.get('photos', []))
         && isValidStyle(paper.style)
         && items is list && n + paper.get('photos', []).size() <= 8

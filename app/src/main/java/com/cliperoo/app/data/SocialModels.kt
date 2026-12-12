@@ -1,5 +1,7 @@
 package com.cliperoo.app.data
 
+import com.cliperoo.app.core.paperDesigns
+import com.cliperoo.app.core.validPaperColor
 import com.cliperoo.app.core.ClipEvent
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PaperSnapshot
@@ -21,7 +23,7 @@ object SocialConstants {
     const val QR_VERSION: String = "1"
     const val DEFAULT_NETWORK_TIMEOUT_MS: Long = 15_000L
 
-    val VALID_PAPER_STYLES: Set<String> = setOf("cream", "sage", "rose")
+    val VALID_PAPER_STYLES: Set<String> = (paperDesigns + listOf("cream", "sage", "rose")).toSet()
 }
 
 enum class InvitationStatus {
@@ -168,7 +170,7 @@ internal fun Profile.toValidatedCloudProfile(uid: String): Profile {
         id = uid,
         name = cleanName,
         signature = cleanSignature,
-        paper = Paper(style = cleanStyle, stickers = cleanStickers, photos = paper.photos.toList())
+        paper = Paper(style = cleanStyle, stickers = cleanStickers, photos = paper.photos.toList(), baseColor = paper.baseColor.validPaperColor())
     )
 }
 
@@ -183,7 +185,7 @@ internal fun Profile.toSanitizedInitialProfile(uid: String): Profile {
         id = uid,
         name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
         signature = safeSignature,
-        paper = Paper(style = safeStyle, stickers = safeStickers, photos = paper.photos.toList())
+        paper = Paper(style = safeStyle, stickers = safeStickers, photos = paper.photos.toList(), baseColor = paper.baseColor.validPaperColor())
     )
 }
 
@@ -192,8 +194,7 @@ internal fun PaperSnapshot.normalizedForComparison(): PaperSnapshot = PaperSnaps
     finish = finish,
     name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
     signature = signature,
-    paper = Paper(
-        style = paper.style,
+    paper = paper.copy(
         photos = paper.photos.toList(),
         stickers = paper.stickers.map {
             Sticker(

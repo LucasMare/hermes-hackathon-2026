@@ -256,59 +256,8 @@ fun PaperEditorScreen(
             StickerStudio(state, savedPaper, controller, canEdit, selectedStickerId) { selectedStickerId = it }
         }
 
-        // Paper stock selector
-        SectionCard(title = "Paper texture", subtitle = "Choose the tone of your sheet") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                listOf("cream", "sage", "rose").forEach { style ->
-                    val selected = state.profile.paper.style == style
-                    val swatch = when (style) {
-                        "sage" -> CliperooColors.PaperSage
-                        "rose" -> CliperooColors.PaperRose
-                        else -> CliperooColors.PaperCream
-                    }
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(enabled = canEdit, role = Role.RadioButton) {
-                                controller.style(style)
-
-                            },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) CliperooColors.SageSoft.copy(alpha = 0.45f) else CliperooColors.DeskSurface,
-                        border = BorderStroke(
-                            width = if (selected) 2.dp else 1.dp,
-                            color = if (selected) CliperooColors.SagePrimary else CliperooColors.DeskBorder
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Surface(
-                                modifier = Modifier.size(30.dp),
-                                shape = CircleShape,
-                                color = swatch,
-                                border = BorderStroke(1.dp, CliperooColors.DeskBorder)
-                            ) {
-                                if (selected) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        CheckInkIcon(size = 16.dp)
-                                    }
-                                }
-                            }
-                            Text(
-                                text = paperStyleLabel(style),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = CliperooColors.ForestInk
-                            )
-                        }
-                    }
-                }
-            }
+        SectionCard("Paper design", "Choose a pattern and add your own color.") {
+            PaperDesignPicker(state.profile.paper, canEdit, controller::style, controller::paperColor)
         }
 
         // Received friend signatures shelf (if any CLIP events exist)

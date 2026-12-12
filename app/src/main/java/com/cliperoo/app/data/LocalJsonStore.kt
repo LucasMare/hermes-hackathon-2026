@@ -27,7 +27,7 @@ internal object LocalStateJson {
         return o.toString()
     }
     private fun <T> list(a: JSONArray, f: (Any) -> T): List<T> = (0 until a.length()).map { f(a.get(it)) }
-    private fun paperJson(p: Paper) = JSONObject().put("style", p.style)
+    private fun paperJson(p: Paper) = JSONObject().put("style", p.style).put("baseColor", p.baseColor)
         .put("stickers", JSONArray(p.stickers.map {
             JSONObject().put("id", it.id).put("x", it.x.toDouble()).put("y", it.y.toDouble())
                 .put("rotation", it.rotation.toDouble()).put("scale", it.scale.toDouble())
@@ -48,7 +48,8 @@ internal object LocalStateJson {
             val s = it as JSONObject
             PhotoSticker(StickerImage.restore(s.getString("image")), s.getDouble("x").toFloat(),
                 s.getDouble("y").toFloat(), s.getDouble("scale").toFloat(), s.getDouble("rotation").toFloat())
-        }
+        },
+        o.optString("baseColor").validPaperColor()
     )
     private fun profileJson(p: Profile) = JSONObject().put("id",p.id).put("name",p.name).put("signature",p.signature).put("paper",paperJson(p.paper))
     private fun profile(o: JSONObject) = Profile(o.getString("id"),o.getString("name"),o.getString("signature"),paper(o.getJSONObject("paper")))

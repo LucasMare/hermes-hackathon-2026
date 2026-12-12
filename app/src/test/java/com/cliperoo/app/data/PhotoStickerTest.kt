@@ -21,7 +21,7 @@ class PhotoStickerTest {
 
     @Test fun jsonAndFirestoreRoundTripAndLegacyCompatibility() {
         val image = StickerImage.fromBytes(png())
-        val paper = Paper("rose", photos = listOf(PhotoSticker(image, .4f, .8f, 1.4f, 32f)))
+        val paper = Paper("dotted", photos = listOf(PhotoSticker(image, .4f, .8f, 1.4f, 32f)), baseColor = "#B8D3A4")
         val mine = Profile("mine", "Ana", "photo", paper)
         val state = LocalState(mine, archive = listOf(ClipEvent("one", 1, mine.snapshot(), Profile().snapshot())))
         assertEquals(state, LocalStateJson.decode(LocalStateJson.encode(state)))

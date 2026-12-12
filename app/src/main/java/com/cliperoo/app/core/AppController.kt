@@ -70,6 +70,10 @@ class AppController(
         val profile = editableProfile()
         applyProfileEdit(profile.copy(paper = profile.paper.copy(style = value)))
     }
+    fun paperColor(value: String?) {
+        val profile = draft.value ?: return
+        applyProfileEdit(profile.copy(paper = profile.paper.copy(baseColor = value.validPaperColor())))
+    }
     fun toggleApp(id: String) {
         val s = state.value
         val apps = if (id in s.selectedApps) s.selectedApps - id else s.selectedApps + id

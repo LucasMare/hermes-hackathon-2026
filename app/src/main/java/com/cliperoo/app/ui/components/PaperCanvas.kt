@@ -97,16 +97,8 @@ fun PaperSheet(
     )
     val strainFraction = (animatedStrain / 100f).coerceIn(0f, 1f)
 
-    val baseBgTarget = when (paper.style) {
-        "sage" -> CliperooColors.PaperSage
-        "rose" -> CliperooColors.PaperRose
-        else -> CliperooColors.PaperCream
-    }
-    val edgeTarget = when (paper.style) {
-        "sage" -> CliperooColors.PaperSageEdge
-        "rose" -> CliperooColors.PaperRoseEdge
-        else -> CliperooColors.PaperCreamEdge
-    }
+    val baseBgTarget = paper.backgroundColor()
+    val edgeTarget = lerp(baseBgTarget, Color(0xFF525C54), .32f)
     val animatedBaseBg by animateColorAsState(baseBgTarget, tween(450), label = "paperBg")
     val animatedEdge by animateColorAsState(edgeTarget, tween(450), label = "paperEdge")
 
@@ -174,6 +166,7 @@ fun PaperSheet(
 
                 // Paper grain, frame, dog-ear corner, and progressive 3D creases
                 Canvas(Modifier.fillMaxSize()) {
+                    drawPaperPattern(paper, weatheredBg)
                     drawPaperTextureAndFrame(
                         edgeColor = weatheredEdge,
                         strainFraction = strainFraction,

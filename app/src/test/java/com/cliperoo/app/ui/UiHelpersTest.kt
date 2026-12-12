@@ -36,7 +36,7 @@ class UiHelpersTest {
             assertTrue(stickerLabel(id).isNotBlank())
             assertTrue(stickerShortName(id).isNotBlank())
         }
-        assertEquals("Warm Cream", paperStyleLabel("cream"))
+        assertEquals("Classic", paperStyleLabel("cream"))
         assertEquals("Pressed Sage", paperStyleLabel("sage"))
         assertEquals("Dusty Rose", paperStyleLabel("rose"))
     }
