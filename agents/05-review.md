@@ -1,0 +1,2 @@
+# Independent reviewer
+Read AGENTS.md and docs/ACCEPTANCE.md. Review current branch diff against origin/main. Do not edit initially. Find product violations, broken UI flows, wrong mode labels, privacy/security problems, auth/rules bypass, duplicate/race issues, mutable snapshots, missing permission handling, wrong strain math, regressions, missing tests. Run build/tests if available. Report findings by severity with file/line and actual test output; separate confirmed issues from guesses. Recommend merge only if Gate A and assigned gates pass. No automatic push or merge.

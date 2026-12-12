@@ -1,0 +1,25 @@
+package com.cliperoo.app.core
+
+import java.util.UUID
+
+enum class ClipperMood { HAPPY, RESTLESS, FRUSTRATED, EXHAUSTED }
+enum class Mode { DEMO, LIVE }
+data class Sticker(val id: String, val x: Float, val y: Float, val rotation: Float = 0f)
+data class Paper(val style: String = "cream", val stickers: List<Sticker> = emptyList())
+data class Profile(val id: String = UUID.randomUUID().toString(), val name: String = "", val signature: String = "moon", val paper: Paper = Paper())
+data class WellbeingState(val strain: Int = 0, val available: Boolean = true) {
+    val condition: Int get() = 100 - strain.coerceIn(0, 100)
+    val mood: ClipperMood get() = when (strain.coerceIn(0,100)) {
+        in 0..24 -> ClipperMood.HAPPY
+        in 25..49 -> ClipperMood.RESTLESS
+        in 50..74 -> ClipperMood.FRUSTRATED
+        else -> ClipperMood.EXHAUSTED
+    }
+}
+data class PaperSnapshot(val userId: String, val name: String, val signature: String, val paper: Paper)
+data class ClipEvent(val id: String, val createdAt: Long, val own: PaperSnapshot, val other: PaperSnapshot)
+data class LocalState(val profile: Profile = Profile(), val selectedApps: Set<String> = emptySet(), val wellbeing: WellbeingState = WellbeingState(), val archive: List<ClipEvent> = emptyList())
+data class AppOption(val id: String, val name: String)
+val appOptions = listOf(AppOption("com.instagram.android", "Instagram"), AppOption("com.zhiliaoapp.musically", "TikTok"), AppOption("com.facebook.katana", "Facebook"), AppOption("com.google.android.youtube", "YouTube"), AppOption("com.reddit.frontpage", "Reddit"))
+val stickerCatalog = linkedMapOf("moon" to "🌙", "star" to "⭐", "coffee" to "☕", "cat" to "🐈", "music" to "🎵", "flower" to "🌻", "heart" to "💚", "book" to "📚")
+fun Profile.snapshot() = PaperSnapshot(id, name, signature, paper.copy(stickers = paper.stickers.toList()))

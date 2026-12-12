@@ -1,0 +1,9 @@
+# Agent 4 — Firebase and Let's CLIP
+
+Read AGENTS.md, docs/FIREBASE.md, CONTRACTS.md and ACCEPTANCE.md. Own new files under data/ for real social, firestore.rules, firebase.json and related tests. Keep demo implementation/persistence working; coordinate changes with lead. Do not implement UI or behavioral scoring.
+
+Implement Firebase anonymous authentication (reuse existing signed-in UID; live identity separate from demo), profile persistence, QR payload generator/scan integration proposal, temporary invite create/join with distinct authenticated participants, exact snapshot preview and explicit both-party confirmation, atomic completion and archive queries. Each user gets both immutable-in-content paper snapshots and exchanged signature IDs; no sharing of condition/raw screen time. Received signature stickers remain available in archive and should be exposed to editor through an agreed contract. No public profiles or public archive. Use server timestamps, non-enumerable tokens, expiry, authorization, idempotency, errors and offline handling. See docs/FIREBASE.md for threat model and rule tests. Do not enable permissive test-mode rules.
+
+Coordinate Gradle with lead: Firebase main modules via BoM, conditional configuration and scanner dependency. Use actual Firebase project provided by team; never invent config or credentials. Demo APK must build without config. Implement backend gateway with tests; supply exact steps for lead to wire controller and UI. Real mode never silently switches to DemoSocial after an error. If Firebase config unavailable, run emulator where possible and report what is unverified.
+
+**Deliver a runnable app:** Gate A on branch; Gate C with two devices/emulator when possible. Report tested rules, code paths, files changed, setup/indices/dependency changes, open issues. Do not claim live exchange works unless verified. No push/merge without human approval.

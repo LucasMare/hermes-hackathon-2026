@@ -1,0 +1,2 @@
+# Placeholder art
+Four original generated raster mascot expressions are included in app/src/main/res/drawable-nodpi: clipper_happy.png, clipper_restless.png, clipper_frustrated.png, clipper_exhausted.png. Cropped from a generated transparent sprite sheet. Use these as placeholders; no external assets required. The paper textures are Compose colors and drawn creases; stickers are system emoji. Keep the mascot distinct from Microsoft's Clippy. Design agent may polish the look while retaining consistent expressive states.

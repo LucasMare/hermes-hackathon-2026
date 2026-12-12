@@ -1,0 +1,9 @@
+# Agent 3 — Real Android monitoring and behavior
+
+Read AGENTS.md and docs. Own wellbeing/ and related unit tests. Do not edit UI/ or data/. Coordinate manifest permissions, dependency changes and shared interface changes with lead.
+
+Implement a real WellbeingGateway using UsageStatsManager.queryEvents and app selection. Request PACKAGE_USAGE_STATS through Settings.ACTION_USAGE_ACCESS_SETTINGS; verify actual AppOps/permission and handle unavailable/denied/empty data distinctly. Use foreground/resumed/paused transitions appropriate for supported API 28+, reconstruct sessions over a bounded lookback, avoid double counting, and persist checkpoints locally. Repeated refresh is idempotent. Include device restart/history gap/clock changes; don't count missing data as healthy/unhealthy. No access to content or actual scrolling detection. No raw usage data sent to Firebase. Run queries off UI thread, propose suspend signature if needed.
+
+Design a simple deterministic internal strain algorithm that increases with long/repeated use of selected apps and decays with time away. No user-defined time limits, no blockers. Document exact formula, units, bounds, baseline/warmup and caveats; do not call it validated. Preserve independent recovery. Provide fake usage events and pure unit tests. Keep DemoWellbeing working. Real adapter can be opted into only after permission UI and integration are ready. WorkManager optional periodic notifications with rate limiting; no promise of instantaneous background detection. No foreground service or Accessibility API unless lead explicitly approves and platform constraints verified.
+
+**Deliver a runnable app:** build and test Gate A, plus actual device Gate B if available. Provide lead precise wiring/permission instructions and any proposed UI callback. Do not modify AppGraph without coordination. Report exact test outcomes, known limitations and changed files. No push/merge without approval.
