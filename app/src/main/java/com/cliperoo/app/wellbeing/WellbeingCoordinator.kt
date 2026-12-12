@@ -1,0 +1,190 @@
+package com.cliperoo.app.wellbeing
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
+import com.cliperoo.app.core.ClipperMood
+import com.cliperoo.app.core.Mode
+import com.cliperoo.app.core.WellbeingState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.roundToInt
+
+/**
+ * Clock and boot metadata provider so wall-clock skew and device restarts are detectable
+ * in production and deterministic in unit tests.
+ */
+interface SystemClockProvider {
+    fun currentTimeMillis(): Long
+    fun elapsedRealtimeMillis(): Long?
+    fun bootCount(): Int?
+    fun zoneId(): ZoneId
+}
+
+class AndroidSystemClockProvider(
+    context: Context,
+) : SystemClockProvider {
+    private val appContext = context.applicationContext
+
+    override fun currentTimeMillis(): Long = System.currentTimeMillis()
+
+    override fun elapsedRealtimeMillis(): Long = SystemClock.elapsedRealtime()
+
+    override fun bootCount(): Int? = try {
+        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+            .takeIf { it >= 0 }
+    } catch (_: Exception) {
+        null
+    }
+
+    override fun zoneId(): ZoneId = ZoneId.systemDefault()
+}
+
+/**
+ * Coordinates permission checking, local checkpoint persistence, deterministic strain
+ * evaluation, and optional rate-limited notifications without Android UI dependencies.
+ */
+class WellbeingCoordinator(
+    private val usageAccessChecker: UsageAccessChecker,
+    private val eventSource: UsageEventSource,
+    private val checkpointStore: CheckpointStore,
+    private val clockProvider: SystemClockProvider,
+    private val engine: DigitalStrainEngine = DigitalStrainEngine(),
+    private val notificationPolicy: ClipperNotificationPolicy = ClipperNotificationPolicy(),
+    private val notifier: ClipperNotifier = NoOpClipperNotifier,
+) {
+    private val stateLock = Any()
+    private val mutableSnapshot = MutableStateFlow(
+        BehavioralSnapshot(
+            wellbeing = WellbeingState(strain = 0, available = false),
+            availability = MonitoringAvailability.PERMISSION_MISSING,
+            mode = Mode.LIVE,
+        ),
+    )
+
+    val latestSnapshot: StateFlow<BehavioralSnapshot> = mutableSnapshot.asStateFlow()
+
+    /**
+     * Thread-safe evaluation of usage history up to now. Must be invoked off the Android main thread.
+     */
+    fun evaluateBlocking(
+        selectedApps: Set<String>,
+        previous: WellbeingState,
+        isAppInForeground: Boolean = true,
+        notifyIfEligible: Boolean = false,
+    ): BehavioralSnapshot = synchronized(stateLock) {
+        val nowMs = clockProvider.currentTimeMillis()
+        val stored = checkpointStore.load()
+
+        when (usageAccessChecker.checkUsageAccess()) {
+            UsageAccessStatus.DENIED -> {
+                if (stored.lastTrackedSelectedApps != selectedApps) {
+                    checkpointStore.save(stored.copy(lastTrackedSelectedApps = selectedApps))
+                }
+                val unavailable = BehavioralSnapshot(
+                    wellbeing = previous.copy(available = false),
+                    availability = MonitoringAvailability.PERMISSION_MISSING,
+                    todaySelectedMinutes = currentDayMinutes(stored, nowMs),
+                    recentOpeningsCount = stored.recentOpeningTimestampsMs.size,
+                    explanation = "Usage Access permission is not granted. Enable it in Settings to observe selected apps.",
+                    evaluatedAtMs = nowMs,
+                    mode = Mode.LIVE,
+                )
+                mutableSnapshot.value = unavailable
+                return unavailable
+            }
+
+            UsageAccessStatus.SERVICE_UNAVAILABLE -> {
+                val unavailable = BehavioralSnapshot(
+                    wellbeing = previous.copy(available = false),
+                    availability = MonitoringAvailability.SERVICE_UNAVAILABLE,
+                    todaySelectedMinutes = currentDayMinutes(stored, nowMs),
+                    explanation = "Android UsageStats service is unavailable on this profile.",
+                    evaluatedAtMs = nowMs,
+                    mode = Mode.LIVE,
+                )
+                mutableSnapshot.value = unavailable
+                return unavailable
+            }
+
+            UsageAccessStatus.GRANTED -> Unit
+        }
+
+        val outcome = engine.evaluate(
+            selectedApps = selectedApps,
+            previousState = previous,
+            checkpoint = stored,
+            nowMs = nowMs,
+            elapsedRealtimeMs = clockProvider.elapsedRealtimeMillis(),
+            bootCount = clockProvider.bootCount(),
+            zoneId = clockProvider.zoneId(),
+        ) { windowStartMs, contextStartMs, sanityStartMs ->
+            val queryStart = if (contextStartMs < windowStartMs) contextStartMs else windowStartMs
+            eventSource.queryEvents(
+                startMs = queryStart,
+                endMs = nowMs,
+                sanityLookbackStartMs = sanityStartMs,
+            )
+        }
+
+        var nextCheckpoint = outcome.nextCheckpoint
+        if (notifyIfEligible) {
+            val message = notificationPolicy.evaluate(
+                snapshot = outcome.snapshot,
+                previousNotifiedMood = stored.lastNotifiedMood,
+                lastNotifiedAtMs = stored.lastNotifiedAtMs,
+                nowMs = nowMs,
+                isAppInForeground = isAppInForeground,
+            )
+            val sent = if (message != null) notifier.notify(message) else false
+            val nextMood = notificationPolicy.nextTrackedNotifiedMood(
+                currentMood = outcome.snapshot.wellbeing.mood,
+                previousNotifiedMood = stored.lastNotifiedMood,
+                didSend = sent,
+                sentMood = message?.mood,
+            )
+            nextCheckpoint = nextCheckpoint.copy(
+                lastNotifiedAtMs = if (sent) nowMs else stored.lastNotifiedAtMs,
+                lastNotifiedMood = nextMood,
+            )
+        } else if (outcome.snapshot.availability == MonitoringAvailability.ACTIVE &&
+            outcome.snapshot.wellbeing.mood == ClipperMood.HAPPY &&
+            stored.lastNotifiedMood != null
+        ) {
+            nextCheckpoint = nextCheckpoint.copy(lastNotifiedMood = null)
+        }
+
+        checkpointStore.save(nextCheckpoint)
+        mutableSnapshot.value = outcome.snapshot
+        return outcome.snapshot
+    }
+
+    fun loadSavedCheckpoint(): BehavioralCheckpoint = synchronized(stateLock) {
+        checkpointStore.load()
+    }
+
+    fun resetState() = synchronized(stateLock) {
+        checkpointStore.clear()
+        mutableSnapshot.value = BehavioralSnapshot(
+            wellbeing = WellbeingState(strain = 0, available = false),
+            availability = MonitoringAvailability.PERMISSION_MISSING,
+            evaluatedAtMs = clockProvider.currentTimeMillis(),
+            mode = Mode.LIVE,
+        )
+    }
+
+    private fun currentDayMinutes(checkpoint: BehavioralCheckpoint, nowMs: Long): Int {
+        val todayKey = Instant.ofEpochMilli(nowMs)
+            .atZone(clockProvider.zoneId())
+            .toLocalDate()
+            .toString()
+        return if (checkpoint.dailySelectedDateKey == todayKey) {
+            (checkpoint.dailySelectedMs / 60_000.0).roundToInt()
+        } else {
+            0
+        }
+    }
+}
