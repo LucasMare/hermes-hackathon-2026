@@ -33,6 +33,17 @@ class FinalIntegrationTest {
         assertEquals(45, restored.wellbeing.strain)
     }
 
+    @Test fun legacyArchiveHasNoVisualDescriptorAndRemainsReadable() {
+        val raw = """{"profile":{"id":"a","name":"A","signature":"cat","paper":{"style":"cream","stickers":[]}},
+          "apps":[],"archive":[{"id":"old","time":1,
+          "own":{"id":"a","name":"A","signature":"cat","paper":{"style":"cream","stickers":[]}},
+          "other":{"id":"b","name":"B","signature":"star","paper":{"style":"sage","stickers":[]}}}]}"""
+        val memory = LocalStateJson.decode(raw).archive.single()
+        assertNull(memory.other.finish)
+        assertEquals("sage", memory.other.paper.style)
+        assertEquals("b", memory.other.userId)
+    }
+
     @Test fun usageCheckpointRoundTripKeepsCursorAndFractionalRecovery() {
         val before = BehavioralCheckpoint(
             rawStrain = 42.375, lastProcessedAtMs = 501234, lastBootCount = 3,

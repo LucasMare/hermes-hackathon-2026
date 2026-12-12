@@ -1,9 +1,9 @@
 package com.cliperoo.app
 
+import androidx.activity.compose.setContent
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import com.cliperoo.app.data.*
 import androidx.compose.ui.test.*
 import androidx.work.Configuration
@@ -29,80 +29,138 @@ class TestApp : Application(), Configuration.Provider {
 class SmokeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    private fun click(label: String) {
+        val node = ui.onAllNodes(hasText(label) and hasClickAction()).onFirst()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        ui.waitForIdle()
+    }
+
     @Test fun integratedNavigationAndRestart() {
-        fun click(label: String) {
-            if (label.startsWith("Preview") || label.startsWith("Confirm")) ui.onNodeWithText(label).performScrollTo().assertIsDisplayed()
-            ui.onNodeWithText(label).performClick()
-            ui.waitForIdle()
-        }
+        screenshot("onboarding")
+        click("Continue to My Paper")
+        val app = ui.activity.applicationContext
         if (BuildConfig.SOCIAL_MODE == "LIVE") {
-            ui.waitUntil(5000) {
-                ui.onAllNodesWithText("requires Firebase configuration", substring = true)
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-            click("Skip to desk")
-            click("CLIP")
-            ui.onNodeWithText("Preview demo CLIP with a friend").assertDoesNotExist()
-            ui.onNodeWithText("Live sign-in required").assertExists()
+            click("Let’s CLIP")
+            ui.waitUntil(5000) { ui.onAllNodesWithText("requires Firebase configuration", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Preview demo CLIP").assertDoesNotExist()
             return
         }
-        click("Skip to desk")
-        ui.onNodeWithText("HYBRID", substring = true).assertExists()
-        click("Apps")
-        ui.onNodeWithText("No timers. No daily limits. No lockouts.").assertExists()
-        ui.onNodeWithText("Developer • Test notification").performScrollTo().assertIsDisplayed()
-        screenshot("alerts")
-        val app = ui.activity.applicationContext
+        click("Settings")
+        screenshot("settings")
+        click("Developer tools")
+        ui.onNodeWithText("Developer • Test notification").assertExists()
+        click("Done")
         val uid = LocalJsonStore(app).load().profile.id
-        val source = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
-        source.eraseColor(Color.rgb(208, 103, 91))
+        val source = sample()
         val heart = compressCut(source, Crop(cut = Cut.Heart))
         StickerLibrary(app, uid).save(listOf(heart))
-        check(LocalJsonStore(app).load().profile.id == uid)
-        click("Paper")
-        ui.onNodeWithText("Craft your paper").assertExists()
+        click("Edit Paper")
         ui.onNode(hasSetTextAction()).performTextReplacement("Alex")
-        ui.onNodeWithText("+ Create sticker").performScrollTo().assertIsDisplayed()
-        ui.waitUntil(5000) {
-            ui.onAllNodesWithContentDescription("Photo sticker").fetchSemanticsNodes().isNotEmpty()
-        }
+        ui.waitUntil(5000) { ui.onAllNodesWithContentDescription("Photo sticker").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Photo sticker").performScrollTo().performClick()
-        ui.onNodeWithText("Place on Paper").performScrollTo().performClick()
-        ui.onNodeWithText("Use as signature").performScrollTo().performClick()
-        ui.waitForIdle()
+        click("Place on Paper")
+        click("Use as signature")
         check(LocalJsonStore(app).load().profile.signature == "photo")
-        ui.onNodeWithText("Craft your paper").performScrollTo()
-        ui.waitForIdle()
-        screenshot("editor")
-        click("CLIP")
-        click("Preview demo CLIP with a friend")
-        click("Confirm & CLIP")
-        click("Archive")
-        ui.onNodeWithText("1 saved").assertExists()
+        click("Done")
+        screenshot("my-paper")
+        click("Let’s CLIP")
+        click("Preview demo CLIP")
+        ui.onNodeWithText("Inspect my frozen Paper").assertExists()
+        screenshot("peer-preview")
+        click("Confirm exchange")
+        click("Open Archive")
+        screenshot("folders")
+        click("1 memory")
+        screenshot("open-folder")
         ui.activityRule.scenario.recreate()
         ui.waitForIdle()
-        ui.onNodeWithText("1 saved").assertExists()
-        click("Home")
-        ui.onNodeWithText("Hey, Alex.").assertExists()
+        ui.onNodeWithText("All folders").assertExists()
+        click("My Paper")
         ui.activityRule.scenario.close()
         androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use {
             ui.waitForIdle()
-            ui.onNodeWithText("Hey, Alex.").assertExists()
-            click("Archive")
-            ui.onNodeWithText("1 saved").assertExists()
+            ui.onNodeWithText("Edit Paper").assertExists()
             val frozen = LocalJsonStore(app).load().archive.single().own
             check(frozen.paper.photos.single().image == heart && frozen.signature == "photo")
         }
     }
 
-    private fun screenshot(name: String) {
-        ui.runOnIdle {
-            val root = ui.activity.window.decorView
-            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-            root.draw(Canvas(bitmap))
-            File("build/$name.png").outputStream().use {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+    private fun sample() = android.graphics.BitmapFactory.decodeResource(ui.activity.resources, R.drawable.clipper_happy)
+
+    @Test fun visualFixtures() {
+        if (BuildConfig.SOCIAL_MODE == "LIVE") return
+        val app = ui.activity.applicationContext
+        val pm = org.robolectric.Shadows.shadowOf(app.packageManager)
+        pm.setSystemFeature(android.content.pm.PackageManager.FEATURE_NFC, true)
+        pm.setSystemFeature(android.content.pm.PackageManager.FEATURE_NFC_HOST_CARD_EMULATION, true)
+        org.robolectric.shadows.ShadowNfcAdapter.setNfcHardwareExists(true)
+        val radio = org.robolectric.Shadows.shadowOf(android.nfc.NfcAdapter.getDefaultAdapter(app))
+        radio.setEnabled(true)
+        val cloud = InMemoryFirebaseStore()
+        val store = LocalJsonStore(app)
+        val seeded = store.load()
+        store.save(seeded.copy(wellbeing = com.cliperoo.app.core.WellbeingState(88)))
+        val host = com.cliperoo.app.core.AppController(store, com.cliperoo.app.wellbeing.DemoWellbeing(),
+            FirebaseSocialGateway(InMemorySocialBackend(cloud)))
+        ui.runOnUiThread { ui.activity.setContent { com.cliperoo.app.ui.CliperooApp(host) } }
+        click("Continue to My Paper")
+        screenshot("degraded-paper")
+        click("Let’s CLIP")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Host invitation").fetchSemanticsNodes().isNotEmpty() }
+        screenshot("nfc-roles")
+        click("Join by NFC")
+        check(radio.isInReaderMode)
+        click("Stop reading")
+        check(!radio.isInReaderMode)
+        click("Host invitation")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Ready for a tap").fetchSemanticsNodes().isNotEmpty() }
+        val token = com.cliperoo.app.nfc.ClipHostService.foregroundInvite
+        check(token?.code == host.session.state.value.code && token != null)
+        check(!radio.isInReaderMode)
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        check(com.cliperoo.app.nfc.ClipHostService.foregroundInvite == null)
+        ui.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        ui.waitForIdle()
+        check(com.cliperoo.app.nfc.ClipHostService.foregroundInvite == token)
+        screenshot("nfc-invitation")
+        click("Show QR and invitation code")
+        ui.onNodeWithContentDescription("Invitation QR").assertExists()
+        val service = org.robolectric.Robolectric.buildService(com.cliperoo.app.nfc.ClipHostService::class.java).create()
+        val command = com.cliperoo.app.nfc.ClipApdu.select
+        val code = checkNotNull(com.cliperoo.app.nfc.ClipApdu.decode(service.get().processCommandApdu(command, null)))
+        val guest = FirebaseSocialGateway(InMemorySocialBackend(cloud))
+        kotlinx.coroutines.runBlocking {
+            val peer = guest.signIn(com.cliperoo.app.core.Profile(name = "Iris"))
+            guest.joinInvitation(code, peer, com.cliperoo.app.core.PaperFinish.CREASED)
+        }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Iris").fetchSemanticsNodes().isNotEmpty() }
+        check(com.cliperoo.app.nfc.ClipApdu.decode(service.get().processCommandApdu(command, null)) == null)
+        click("Confirm exchange")
+        kotlinx.coroutines.runBlocking {
+            ui.waitUntil(5000) { host.session.state.value.preview?.ownConfirmed == true }
+            guest.confirm(guest.preview(code))
+        }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Filed with Iris").fetchSemanticsNodes().isNotEmpty() }
+        check(host.state.value.archive.single().other.finish == com.cliperoo.app.core.PaperFinish.CREASED)
+        service.destroy()
+        val source = sample()
+        ui.runOnUiThread { ui.activity.setContent {
+            com.cliperoo.app.ui.theme.CliperooTheme {
+                com.cliperoo.app.ui.screens.CropDialog(source, false, "", {}, {})
             }
+        } }
+        click("Heart")
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        screenshot("sticker-studio", dialog.window!!.decorView)
+    }
+
+    private fun screenshot(name: String, view: android.view.View = ui.activity.window.decorView) {
+        ui.waitForIdle()
+        ui.runOnIdle {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            File("build/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 }

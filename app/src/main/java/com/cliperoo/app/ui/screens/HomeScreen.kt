@@ -8,7 +8,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.LocalState
-import com.cliperoo.app.ui.components.PaperSheet
+import com.cliperoo.app.ui.components.MountedPaper
+import com.cliperoo.app.core.PaperFinish
 import com.cliperoo.app.ui.components.clipperDialogue
 import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
 
@@ -39,9 +40,9 @@ fun HomeScreen(state: LocalState, onOpenPaper: () -> Unit, modifier: Modifier = 
             TextButton(onClick = onOpenPaper) { Text("Edit Paper") }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            PaperSheet(state.profile.paper, state.wellbeing, state.profile.signature,
-                state.profile.name.ifBlank { null }, height = (maxWidth * 1.12f).coerceIn(260.dp, 440.dp),
-                modifier = Modifier.clickable(onClickLabel = "Edit Paper", onClick = onOpenPaper))
+            MountedPaper(state.profile.paper, state.profile.signature, state.profile.name,
+                PaperFinish.from(state.wellbeing), maxHeight = (maxWidth * 1.2f).coerceIn(260.dp, 490.dp),
+                available = state.wellbeing.available, modifier = Modifier.clickable(onClickLabel = "Edit Paper", onClick = onOpenPaper))
         }
         Text(dialogue, Modifier.padding(horizontal = 6.dp, vertical = 8.dp), style = HandwrittenNoteStyle)
     }

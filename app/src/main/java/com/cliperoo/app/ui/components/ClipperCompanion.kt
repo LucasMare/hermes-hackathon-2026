@@ -76,7 +76,7 @@ fun clipperDialogue(
 ): String {
     val namePart = if (userName.isBlank()) "" else ", $userName"
     if (!wellbeing.available) {
-        return "I can't check your selected apps without usage access — so I'm keeping your paper untouched."
+        return "I can’t see a recent habit reading. You can check Usage Access in Settings."
     }
     if (isRecovering && wellbeing.strain > 0) {
         return when (wellbeing.mood) {

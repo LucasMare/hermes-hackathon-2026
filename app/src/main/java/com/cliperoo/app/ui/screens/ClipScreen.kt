@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -29,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
 import com.cliperoo.app.data.*
-import com.cliperoo.app.nfc.NfcSession
+import com.cliperoo.app.nfc.rememberNfcNotice
 import com.cliperoo.app.ui.components.*
 import com.cliperoo.app.ui.theme.CliperooColors
 import kotlinx.coroutines.launch
@@ -114,7 +113,7 @@ internal fun InviteRoles(enabled: Boolean, host: () -> Unit, join: (String) -> U
     var fallback by rememberSaveable { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    val notice = NfcSession(null, reader && enabled) { code -> reader = false; join(code) }
+    val notice = rememberNfcNotice(null, reader && enabled) { code -> reader = false; join(code) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ClipInkIcon(tint = CliperooColors.SageDeep, size = 58.dp)
         Text(if (reader) "Ready to read" else "Bring two Papers together", style = MaterialTheme.typography.titleLarge)
@@ -139,10 +138,10 @@ internal fun InviteRoles(enabled: Boolean, host: () -> Unit, join: (String) -> U
 
 @Composable
 private fun HostInvitation(invite: ClipInvitation) {
-    val notice = NfcSession(invite, false) {}
+    val notice = rememberNfcNotice(invite, false) {}
     var fallback by rememberSaveable(invite.code) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    Text("Ready for a tap", style = MaterialTheme.typography.titleLarge)
+    Text(if (notice == null) "Ready for a tap" else "Invitation ready", style = MaterialTheme.typography.titleLarge)
     Text(notice ?: "Ask your friend to choose Join by NFC. Hold the backs of your unlocked phones together.")
     TextButton(onClick = { fallback = !fallback }) { Text("Show QR and invitation code") }
     if (fallback) {

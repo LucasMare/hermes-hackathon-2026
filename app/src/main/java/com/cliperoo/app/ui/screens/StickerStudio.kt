@@ -143,7 +143,7 @@ private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<
 }
 
 @Composable
-private fun CropDialog(bitmap: Bitmap, busy: Boolean, error: String, cancel: () -> Unit, save: (Crop) -> Unit) {
+internal fun CropDialog(bitmap: Bitmap, busy: Boolean, error: String, cancel: () -> Unit, save: (Crop) -> Unit) {
     var crop by remember(bitmap) { mutableStateOf(Crop()) }
     var edge by remember { mutableFloatStateOf(1f) }
     val transform = rememberTransformableState { zoom, pan, _ ->
@@ -155,7 +155,7 @@ private fun CropDialog(bitmap: Bitmap, busy: Boolean, error: String, cancel: () 
             y = (crop.y + pan.y / edge).coerceIn(-h, h))
     }
     Dialog(onDismissRequest = { if (!busy) cancel() }) {
-        Surface(shape = RoundedCornerShape(22.dp), color = CliperooColors.DeskSurfaceElevated) {
+        Surface(shape = RoundedCornerShape(8.dp), color = CliperooColors.DeskSurfaceElevated) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Sticker Studio", style = MaterialTheme.typography.titleLarge)

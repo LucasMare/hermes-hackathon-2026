@@ -26,8 +26,8 @@ import java.util.Date
 
 @Composable
 internal fun FrozenPaper(snapshot: PaperSnapshot, height: Int = 330) {
-    PaperSheet(snapshot.paper, signatureId = snapshot.signature, ownerName = snapshot.name,
-        showClipper = snapshot.finish != null, height = height.dp, finish = snapshot.finish ?: PaperFinish.SMOOTH)
+    MountedPaper(snapshot.paper, snapshot.signature, snapshot.name, snapshot.finish ?: PaperFinish.SMOOTH,
+        maxHeight = height.dp, showClipper = snapshot.finish != null)
 }
 
 @Composable

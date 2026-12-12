@@ -1,26 +1,18 @@
 package com.cliperoo.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.AppController
@@ -29,13 +21,12 @@ import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.appOptions
 import com.cliperoo.app.core.AppOption
 import com.cliperoo.app.wellbeing.AndroidWellbeingGateway
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import com.cliperoo.app.ui.components.UsageAccessUnavailableCard
-import com.cliperoo.app.ui.theme.CliperooColors
 
 @Composable
 fun AppsScreen(
@@ -68,8 +59,11 @@ fun AppsScreen(
                 accessError = runCatching { context.startActivity(gateway.createUsageAccessSettingsIntent()) }.isFailure
             }) { Text("Manage Usage Access") }
             if (accessError) Text("Open Android Settings and search for Usage Access.")
-            if (!state.wellbeing.available) UsageAccessUnavailableCard(controller)
-            else androidx.compose.material3.TextButton(onClick = controller::refresh) { Text("Refresh habits") }
+            if (!state.wellbeing.available) {
+                val diagnostics by gateway.latestSnapshot.collectAsStateWithLifecycle()
+                Text(diagnostics.explanation, style = MaterialTheme.typography.bodyMedium)
+            }
+            androidx.compose.material3.TextButton(onClick = controller::refresh) { Text("Check habits now") }
         } else {
             Row {
                 androidx.compose.material3.TextButton(onClick = { controller.simulate(30) }) { Text("Simulate use") }

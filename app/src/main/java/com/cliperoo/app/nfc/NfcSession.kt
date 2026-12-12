@@ -3,6 +3,10 @@ package com.cliperoo.app.nfc
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
 import android.nfc.NfcAdapter
 import android.nfc.tech.IsoDep
@@ -20,19 +24,31 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 
 /** The host capability lives only in this process, while the CLIP destination is resumed. */
 @Composable
-internal fun NfcSession(host: ClipInvitation?, reading: Boolean, onToken: (String) -> Unit): String? {
+internal fun rememberNfcNotice(host: ClipInvitation?, reading: Boolean, onToken: (String) -> Unit): String? {
     val context = LocalContext.current
     val activity = remember(context) { context.activity() }
     val adapter = remember(context) { NfcAdapter.getDefaultAdapter(context) }
     val callback by rememberUpdatedState(onToken)
     var notice by remember(host, reading) { mutableStateOf<String?>(null) }
-    LifecycleResumeEffect(host, reading, activity) {
+    var radioEnabled by remember(adapter) { mutableStateOf(adapter?.isEnabled == true) }
+    LifecycleResumeEffect(adapter) {
+        radioEnabled = adapter?.isEnabled == true
+        val changes = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                radioEnabled = adapter?.isEnabled == true
+            }
+        }
+        if (adapter != null) ContextCompat.registerReceiver(context, changes,
+            IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
+        onPauseOrDispose { if (adapter != null) context.unregisterReceiver(changes) }
+    }
+    LifecycleResumeEffect(host, reading, activity, radioEnabled) {
         val active = AtomicBoolean(true)
         val delivered = AtomicBoolean(false)
         var readerEnabled = false
         notice = when {
             activity == null || adapter == null -> "NFC unavailable. Use QR or a code."
-            !adapter.isEnabled -> "NFC is off. Enable it in Android Settings or use QR or a code."
+            !radioEnabled -> "NFC is off. Enable it in Android Settings or use QR or a code."
             host != null && !context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION) ->
                 "This phone cannot host by NFC. Show your QR or code."
             else -> null
