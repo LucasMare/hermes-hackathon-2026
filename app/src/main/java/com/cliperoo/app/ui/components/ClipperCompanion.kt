@@ -44,19 +44,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.cliperoo.app.R
 import com.cliperoo.app.core.ClipperMood
 import com.cliperoo.app.core.WellbeingState
 import com.cliperoo.app.ui.theme.CliperooColors
 import com.cliperoo.app.ui.theme.HandwrittenNoteStyle
 import kotlin.math.roundToInt
-
-fun clipperDrawableFor(mood: ClipperMood): Int = when (mood) {
-    ClipperMood.HAPPY -> R.drawable.clipper_happy
-    ClipperMood.RESTLESS -> R.drawable.clipper_restless
-    ClipperMood.FRUSTRATED -> R.drawable.clipper_frustrated
-    ClipperMood.EXHAUSTED -> R.drawable.clipper_exhausted
-}
 
 fun moodConditionLabel(wellbeing: WellbeingState): String {
     if (!wellbeing.available) return "Habit view paused"
@@ -104,7 +96,8 @@ fun ClipperMascot(
     available: Boolean = true,
     size: Dp = 128.dp,
     showAura: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    material: ClipperMaterial = ClipperMaterial.PLASTIC
 ) {
     val effectiveMood = if (available) mood else ClipperMood.HAPPY
     val infinite = rememberInfiniteTransition(label = "clipperIdle")
@@ -161,9 +154,9 @@ fun ClipperMascot(
     )
 
     val moodDescription = if (available) {
-        "Clipper companion looking ${effectiveMood.name.lowercase()}"
+        "${material.title} looking ${effectiveMood.name.lowercase()}"
     } else {
-        "Clipper companion resting while habit observation is paused"
+        "${material.title} resting while habit observation is paused"
     }
 
     Box(
@@ -183,16 +176,16 @@ fun ClipperMascot(
             }
         }
         AnimatedContent(
-            targetState = effectiveMood,
+            targetState = material to effectiveMood,
             transitionSpec = {
                 (fadeIn(tween(420)) + scaleIn(initialScale = 0.90f, animationSpec = tween(420)))
                     .togetherWith(fadeOut(tween(300)) + scaleOut(targetScale = 0.94f, animationSpec = tween(300)))
             },
             label = "clipperMoodCrossfade"
-        ) { targetMood ->
+        ) { (targetMaterial, targetMood) ->
             Image(
-                painter = painterResource(clipperDrawableFor(targetMood)),
-                contentDescription = moodDescription,
+                painter = painterResource(clipperDrawableFor(targetMood, targetMaterial)),
+                contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()

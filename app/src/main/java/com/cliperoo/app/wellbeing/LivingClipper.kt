@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.cliperoo.app.ui.components.ClipperAppearance
 import com.cliperoo.app.ui.components.clipperDrawableFor
 import kotlin.math.roundToInt
 
@@ -165,10 +166,11 @@ internal class LivingClipperWindow(private val context: Context) {
             view.addView(pointer, FrameLayout.LayoutParams(dp(11), dp(11), Gravity.TOP or Gravity.RIGHT).apply {
                 topMargin = dp(43); rightMargin = dp(32)
             })
+            val material = ClipperAppearance.read(context)
             val clipper = ImageView(context).apply {
-                setImageResource(clipperDrawableFor(message.mood))
+                setImageResource(clipperDrawableFor(message.mood, material))
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "Clipper"
+                contentDescription = material.title
             }
             view.addView(clipper, FrameLayout.LayoutParams(dp(62), dp(62), Gravity.TOP or Gravity.RIGHT))
             val animate = ValueAnimator.areAnimatorsEnabled()

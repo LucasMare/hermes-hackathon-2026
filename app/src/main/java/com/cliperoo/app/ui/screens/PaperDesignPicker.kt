@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PaperFinish
+import com.cliperoo.app.ui.components.ClipperMaterial
 import com.cliperoo.app.ui.components.MountedPaper
 import com.cliperoo.app.core.paperDesigns
 import com.cliperoo.app.ui.components.backgroundColor
@@ -32,7 +33,8 @@ import kotlin.math.atan2
 
 @Composable
 internal fun PaperDesignPicker(
-    paper: Paper, finish: PaperFinish, enabled: Boolean, onStyle: (String) -> Unit, onColor: (String?) -> Unit
+    paper: Paper, finish: PaperFinish, clipperMaterial: ClipperMaterial, enabled: Boolean,
+    onStyle: (String) -> Unit, onColor: (String?) -> Unit
 ) {
     var colorOpen by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -60,7 +62,7 @@ internal fun PaperDesignPicker(
             }
         }
     }
-    if (colorOpen) PaperColorDialog(paper, finish, { colorOpen = false }) {
+    if (colorOpen) PaperColorDialog(paper, finish, clipperMaterial, { colorOpen = false }) {
         onColor(it)
         colorOpen = false
     }
@@ -76,7 +78,9 @@ private fun PatternSample(paper: Paper, modifier: Modifier) {
 }
 
 @Composable
-private fun PaperColorDialog(paper: Paper, finish: PaperFinish, dismiss: () -> Unit, apply: (String) -> Unit) {
+private fun PaperColorDialog(
+    paper: Paper, finish: PaperFinish, clipperMaterial: ClipperMaterial, dismiss: () -> Unit, apply: (String) -> Unit
+) {
     val initial = remember(paper) {
         FloatArray(3).also { android.graphics.Color.colorToHSV(
             paper.backgroundColor().toArgb(), it
@@ -93,7 +97,7 @@ private fun PaperColorDialog(paper: Paper, finish: PaperFinish, dismiss: () -> U
         title = { Text("Paper color") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                MountedPaper(paper.copy(baseColor = hex), "", finish, maxHeight = 100.dp)
+                MountedPaper(paper.copy(baseColor = hex), "", finish, maxHeight = 100.dp, clipperMaterial = clipperMaterial)
                 Canvas(Modifier.padding(vertical = 8.dp).size(124.dp)
                     .semantics { contentDescription = "Color wheel. Hue and saturation sliders are below." }
                     .pointerInput(Unit) {

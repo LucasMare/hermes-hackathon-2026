@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.cliperoo.app.core.AppController
 import com.cliperoo.app.core.LocalState
@@ -34,6 +35,7 @@ import com.cliperoo.app.core.Mode
 import com.cliperoo.app.core.PaperFinish
 import com.cliperoo.app.core.SocialStatus
 import com.cliperoo.app.core.Sticker
+import com.cliperoo.app.ui.components.ClipperAppearance
 import com.cliperoo.app.ui.components.LiveSignInGateCard
 import com.cliperoo.app.ui.components.PaperSheet
 import com.cliperoo.app.ui.components.SocialErrorBanner
@@ -50,6 +52,8 @@ fun PaperEditorScreen(
     onSaveProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val clipperMaterial = remember(context) { ClipperAppearance.read(context) }
     var selectedStickerId by remember(state.profile.id) { mutableStateOf<String?>(null) }
     var showGestures by rememberSaveable { mutableStateOf(true) }
     val isLiveSocial = controller.social.mode == Mode.LIVE
@@ -112,6 +116,7 @@ fun PaperEditorScreen(
             } else null,
             ownerName = state.profile.name.ifBlank { null },
             showClipper = true,
+            clipperMaterial = clipperMaterial,
             selectedStickerId = selectedStickerId,
             onStickerTap = if (canEdit) { sticker: Sticker? -> selectedStickerId = sticker?.id } else null,
             height = 285.dp
@@ -194,8 +199,8 @@ fun PaperEditorScreen(
         }
 
         SectionCard("Paper design", "Choose a pattern and add your own color.") {
-            PaperDesignPicker(state.profile.paper, PaperFinish.from(state.wellbeing), canEdit,
-                controller::style, controller::paperColor)
+            PaperDesignPicker(state.profile.paper, PaperFinish.from(state.wellbeing), clipperMaterial,
+                canEdit, controller::style, controller::paperColor)
         }
     }
 }

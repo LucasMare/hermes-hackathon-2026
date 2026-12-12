@@ -61,6 +61,42 @@ class GraphicsSmokeTest {
         assertTrue(manager.activeNotifications.single().notification.actions.isNullOrEmpty())
     }
 
+    @Test fun realClipperAssetsCoverBothMaterialsAndTheOverlayReadsTheSelection() {
+        val appearance = com.cliperoo.app.ui.components.ClipperAppearance
+        val wooden = com.cliperoo.app.ui.components.ClipperMaterial.WOODEN
+        val ids = com.cliperoo.app.ui.components.ClipperMaterial.entries.flatMap { material ->
+            ClipperMood.entries.map { mood ->
+                com.cliperoo.app.ui.components.clipperDrawableFor(mood, material)
+            }
+        }
+        assertEquals(8, ids.toSet().size)
+        ids.forEach { id ->
+            val image = BitmapFactory.decodeResource(app.resources, id)
+            assertEquals(288, image.width)
+            assertEquals(384, image.height)
+            assertTrue(image.hasAlpha())
+        }
+        appearance.save(app, wooden)
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        shadowOf(app.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
+        val window = com.cliperoo.app.wellbeing.LivingClipperWindow(app)
+        val message = com.cliperoo.app.wellbeing.ClipperNotificationMessage(
+            ClipperMood.FRUSTRATED, "Clipper", "A brief note"
+        )
+        assertTrue(window.lastError, window.show(message, "com.example.selected", test = true))
+        try {
+            val manager = app.getSystemService(android.view.WindowManager::class.java)
+            val shadow = org.robolectric.shadow.api.Shadow.extract<org.robolectric.shadows.ShadowWindowManagerImpl>(manager)
+            val panel = shadow.views.filterIsInstance<android.widget.FrameLayout>().single()
+            val sprite = (0 until panel.childCount).map(panel::getChildAt)
+                .filterIsInstance<android.widget.ImageView>().single()
+            assertEquals("Wooden Clipper", sprite.contentDescription)
+            assertNotNull(sprite.drawable)
+        } finally {
+            window.remove()
+        }
+    }
+
     @Test fun questionWindowRefusesMissingPermissionAndCleansUpAfterReplyOrTimeout() {
         val window = com.cliperoo.app.wellbeing.LivingClipperWindow(app)
         val message = com.cliperoo.app.wellbeing.ClipperNotificationMessage(

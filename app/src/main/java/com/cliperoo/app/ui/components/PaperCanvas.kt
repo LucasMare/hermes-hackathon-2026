@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import com.cliperoo.app.core.photoSeal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -56,8 +58,11 @@ import com.cliperoo.app.ui.theme.stickerLabel
 
 /** Lay out at one physical sheet ratio so consent and Archive thumbnails have identical placements. */
 @Composable
-internal fun MountedPaper(paper: Paper, owner: String, finish: PaperFinish,
-                          maxHeight: Dp, modifier: Modifier = Modifier, showClipper: Boolean = true, available: Boolean = true, legacySeal: String? = null) {
+internal fun MountedPaper(
+    paper: Paper, owner: String, finish: PaperFinish, maxHeight: Dp,
+    modifier: Modifier = Modifier, showClipper: Boolean = true, available: Boolean = true, legacySeal: String? = null,
+    clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC, onClipperTap: (() -> Unit)? = null,
+) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val templateWidth = 320.dp
         val templateHeight = if (showClipper) 382.dp else 360.dp
@@ -66,7 +71,8 @@ internal fun MountedPaper(paper: Paper, owner: String, finish: PaperFinish,
             Box(Modifier.wrapContentSize(Alignment.Center, unbounded = true)
                 .requiredSize(templateWidth, templateHeight).graphicsLayer { scaleX = scale; scaleY = scale }) {
                 PaperSheet(paper, wellbeing = WellbeingState(available = available), signatureId = legacySeal, ownerName = owner, finish = finish,
-                    showClipper = showClipper, height = 360.dp)
+                    showClipper = showClipper, height = 360.dp,
+                    clipperMaterial = clipperMaterial, onClipperTap = onClipperTap)
             }
         }
     }
@@ -85,7 +91,9 @@ fun PaperSheet(
     onStickerTransform: ((Sticker) -> Unit)? = null,
     height: Dp = 300.dp,
     modifier: Modifier = Modifier,
-    finish: com.cliperoo.app.core.PaperFinish = com.cliperoo.app.core.PaperFinish.from(wellbeing)
+    finish: com.cliperoo.app.core.PaperFinish = com.cliperoo.app.core.PaperFinish.from(wellbeing),
+    clipperMaterial: ClipperMaterial = ClipperMaterial.PLASTIC,
+    onClipperTap: (() -> Unit)? = null,
 ) {
     val targetStrain = finish.crease * 100f
     val animatedStrain by animateFloatAsState(
@@ -264,7 +272,13 @@ fun PaperSheet(
                     mood = finish.expression,
                     available = wellbeing.available,
                     size = clipperSize,
-                    showAura = false
+                    showAura = false,
+                    material = clipperMaterial,
+                    modifier = if (onClipperTap == null) Modifier else Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = "Switch to ${clipperMaterial.alternative.title}",
+                        onClick = onClipperTap
+                    )
                 )
                 signatureId?.let { id ->
                     paper.photoSeal(id)?.let { PhotoBadge(it, Modifier.align(Alignment.BottomEnd).size(28.dp)) }

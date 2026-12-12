@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import com.cliperoo.app.core.*
 import com.cliperoo.app.ui.components.*
@@ -57,7 +58,7 @@ fun ArchiveScreen(state: LocalState, socialMode: Mode, socialStatus: SocialStatu
             TextButton(onClick = onRefreshArchive) { Text("Try sync again") }
         }
         AnimatedContent(folder, label = "Open folder") { participant ->
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (participant == null) 10.dp else 16.dp)) {
                 if (participant == null) {
                     if (folders.isNotEmpty()) OutlinedTextField(
                         value = search, onValueChange = { search = it },
@@ -112,7 +113,7 @@ private fun date(event: ClipEvent): String =
 
 @Composable
 private fun MemoryFolder(peer: PaperSnapshot, count: Int, open: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(144.dp).clickable(onClickLabel = "Open folder", onClick = open)) {
+    Box(Modifier.fillMaxWidth().height(108.dp).clickable(onClickLabel = "Open folder", onClick = open)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -127,7 +128,8 @@ private fun MemoryFolder(peer: PaperSnapshot, count: Int, open: () -> Unit) {
             }, Color(0xFFDBD0B8))
         }
         Column(Modifier.fillMaxWidth().align(Alignment.BottomStart).padding(18.dp)) {
-            Text(peer.name.ifBlank { "Friend" }, style = MaterialTheme.typography.titleLarge)
+            Text(peer.name.ifBlank { "Friend" }, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(if (count == 1) "1 memory" else "$count memories", style = MaterialTheme.typography.labelMedium)
         }
     }

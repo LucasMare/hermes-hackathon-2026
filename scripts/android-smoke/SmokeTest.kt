@@ -36,6 +36,23 @@ class SmokeTest {
         ui.waitForIdle()
     }
 
+    @Test fun clipperMaterialTogglesOnMyPaperAndSurvivesRecreation() {
+        click("Continue to My Paper")
+        val app = ui.activity.applicationContext
+        val before = LocalJsonStore(app).load()
+        ui.onNode(hasContentDescription("Plastic Clipper", substring = true) and hasClickAction()).performClick()
+        ui.onNodeWithText("Edit Paper").assertExists()
+        ui.onNodeWithContentDescription("Wooden Clipper", substring = true).assertExists()
+        ui.activityRule.scenario.recreate()
+        ui.waitForIdle()
+        ui.onNodeWithContentDescription("Wooden Clipper", substring = true).assertExists()
+        ui.onNode(hasContentDescription("Wooden Clipper", substring = true) and hasClickAction()).performClick()
+        ui.onNodeWithContentDescription("Plastic Clipper", substring = true).assertExists()
+        val after = LocalJsonStore(app).load()
+        org.junit.Assert.assertEquals(before.profile.paper, after.profile.paper)
+        org.junit.Assert.assertEquals(before.wellbeing.strain, after.wellbeing.strain)
+    }
+
     @Test fun integratedNavigationAndRestart() {
         screenshot("onboarding")
         click("Continue to My Paper")
@@ -157,7 +174,7 @@ class SmokeTest {
         }
     }
 
-    private fun sample() = android.graphics.BitmapFactory.decodeResource(ui.activity.resources, R.drawable.clipper_happy)
+    private fun sample() = android.graphics.BitmapFactory.decodeResource(ui.activity.resources, R.drawable.clipper_plastic_happy)
 
     @Test fun visualFixtures() {
         if (BuildConfig.SOCIAL_MODE == "LIVE") return
