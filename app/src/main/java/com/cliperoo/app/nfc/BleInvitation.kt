@@ -67,8 +67,8 @@ internal class BleInvitation(
         notice(message)
     }
 
-    private fun enqueue(action: () -> Unit) {
-        main.post {
+    private fun enqueue(delayMs: Long = 0, action: () -> Unit) {
+        main.postDelayed({
             if (attempt.isCurrent) {
                 try {
                     action()
@@ -76,7 +76,7 @@ internal class BleInvitation(
                     fail("$stage threw ${error.javaClass.simpleName}.", error !is SecurityException)
                 }
             }
-        }
+        }, delayMs)
     }
 
     private fun fail(message: String, retryable: Boolean = true) {
@@ -252,9 +252,13 @@ internal class BleInvitation(
                 } else if (state == BluetoothProfile.STATE_CONNECTED && stage == "Connect GATT client") {
                     ProximityDiagnostics.connected = true
                     progress("Discover GATT services", "Checking the nearby invitation…")
-                    val accepted = link.discoverServices()
-                    record("discoverServices returned $accepted")
-                    if (!accepted) fail("Bluetooth service discovery could not start.")
+                    // Keep the team's connection settling interval without the hidden cache API.
+                    enqueue(200) discover@{
+                        if (client !== link || stage != "Discover GATT services") return@discover
+                        val accepted = link.discoverServices()
+                        record("discoverServices returned $accepted")
+                        if (!accepted) fail("Bluetooth service discovery could not start.")
+                    }
                 }
             }
 
@@ -266,9 +270,12 @@ internal class BleInvitation(
                     fail("Bluetooth invitation characteristic unavailable (status $status).")
                 } else {
                     progress("Read invitation", "Reading the nearby invitation…")
-                    val accepted = link.readCharacteristic(field)
-                    record("readCharacteristic returned $accepted")
-                    if (!accepted) fail("Bluetooth invitation read could not start.")
+                    enqueue(50) read@{
+                        if (client !== link || stage != "Read invitation") return@read
+                        val accepted = link.readCharacteristic(field)
+                        record("readCharacteristic returned $accepted")
+                        if (!accepted) fail("Bluetooth invitation read could not start.")
+                    }
                 }
             }
 
