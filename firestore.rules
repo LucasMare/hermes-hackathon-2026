@@ -20,14 +20,14 @@ service cloud.firestore {
         && s.x >= 0 && s.x <= 1
         && s.y >= 0 && s.y <= 1
         && s.rotation >= -360 && s.rotation <= 360
-        && (!('scale' in s) || (s.scale >= 0.5 && s.scale <= 2));
+        && (!('scale' in s) || (s.scale >= 0.5 && s.scale <= 2.5));
     }
 
     function validPhoto(p) {
       return p.keys().hasOnly(['image', 'x', 'y', 'scale', 'rotation'])
         && p.image is bytes && p.image.size() >= 45 && p.image.size() <= 32768
         && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
-        && p.scale >= 0.5 && p.scale <= 2 && p.rotation >= -180 && p.rotation <= 180;
+        && p.scale >= 0.5 && p.scale <= 2.5 && p.rotation >= -180 && p.rotation <= 180;
     }
 
     function validPhotos(photos) {
@@ -55,7 +55,7 @@ service cloud.firestore {
     function validPlacementRecords(records, refs, angles) {
       // Fixed-width UTF-8 ASCII fields: x, y, scale and shifted rotation.
       let unit = '(0[0-9]{4}|10000)';
-      let point = '(' + unit + unit + '(0[5-9][0-9]{3}|1[0-9]{4}|20000)' + angles + ')';
+      let point = '(' + unit + unit + '(0[5-9][0-9]{3}|1[0-9]{4}|2[0-4][0-9]{3}|25000)' + angles + ')';
       return records is string && records.size() == refs.size() * 21
         && records.matches('^' + point + '{0,64}$');
     }

@@ -51,6 +51,22 @@ class PaperCapacityTest {
         assertEquals(local.profile.paper.canonicalForCloud(), LocalStateJson.decode(LocalStateJson.encode(local)).profile.paper)
     }
 
+    @Test fun largerStickerScalesSurviveLocalAndCloudFormats() {
+        val symbol = Sticker("star", .28f, .52f, 35f, 2.5f)
+        val photo = PhotoSticker(ordinaryImage(1), scale = 2.5f, rotation = -40f)
+        val smallPaper = Paper(stickers = listOf(symbol), photos = listOf(photo))
+        val packedPaper = smallPaper.copy(photos = listOf(photo, photo.copy(x = .23f)))
+        assertFalse(PaperCapacity.packed(smallPaper))
+        assertTrue(PaperCapacity.packed(packedPaper))
+        for (paper in listOf(smallPaper, packedPaper)) {
+            val profile = Profile(paper = paper)
+            assertEquals(paper, profile.toValidatedCloudProfile(profile.id).paper)
+            assertEquals(paper, parsePaper(paperToMap(paper)))
+            val local = LocalState(profile)
+            assertEquals(paper, LocalStateJson.decode(LocalStateJson.encode(local)).profile.paper)
+        }
+    }
+
     @Test fun twoLargePapersKeepGiftConsentAndHistory() = runBlocking {
         val db = InMemoryFirebaseStore()
         fun client(uid: String) = FirebaseSocialGateway(InMemorySocialBackend(db, uid))

@@ -17,6 +17,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import com.cliperoo.app.core.Sticker
+import com.cliperoo.app.core.stickerScaleRange
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -46,7 +47,7 @@ internal class StickerGeometry(private val paper: Size, private val baseEdge: Fl
 
     fun transform(sticker: Sticker, pivot: Offset, pan: Offset, zoom: Float, turn: Float): Sticker {
         val before = edge(sticker.scale)
-        val scale = (sticker.scale * zoom).coerceIn(.5f, 2f)
+        val scale = (sticker.scale * zoom).coerceIn(stickerScaleRange)
         val after = edge(scale)
         val next = pivot + pan + ((center(sticker) - pivot) * (after / before)).rotateBy(turn)
         val travel = travel(after)

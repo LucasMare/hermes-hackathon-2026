@@ -11,6 +11,7 @@ import com.cliperoo.app.core.Paper
 import com.cliperoo.app.core.PaperSnapshot
 import com.cliperoo.app.core.Profile
 import com.cliperoo.app.core.Sticker
+import com.cliperoo.app.core.stickerScaleRange
 import com.cliperoo.app.core.photoSeal
 import com.cliperoo.app.core.stickerCatalog
 
@@ -162,7 +163,7 @@ internal fun Profile.toValidatedCloudProfile(uid: String): Profile {
             id = sticker.id,
             x = sticker.x.coerceIn(0f, 1f),
             y = sticker.y.coerceIn(0f, 1f),
-            rotation = sticker.rotation.coerceIn(-360f, 360f), scale = sticker.scale.coerceIn(.5f, 2f)
+            rotation = sticker.rotation.coerceIn(-360f, 360f), scale = sticker.scale.coerceIn(stickerScaleRange)
         )
     }
     return Profile(
@@ -178,7 +179,7 @@ internal fun Profile.toSanitizedInitialProfile(uid: String): Profile {
     val safeStyle = if (paper.style in SocialConstants.VALID_PAPER_STYLES) paper.style else "cream"
     val safeStickers = paper.stickers
         .filter { it.id in stickerCatalog }
-            .map { it.copy(x = it.x.coerceIn(0f, 1f), y = it.y.coerceIn(0f, 1f), rotation = it.rotation.coerceIn(-360f, 360f), scale = it.scale.coerceIn(.5f, 2f)) }
+            .map { it.copy(x = it.x.coerceIn(0f, 1f), y = it.y.coerceIn(0f, 1f), rotation = it.rotation.coerceIn(-360f, 360f), scale = it.scale.coerceIn(stickerScaleRange)) }
     return Profile(
         id = uid,
         name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
@@ -201,7 +202,7 @@ internal fun PaperSnapshot.normalizedForComparison(): PaperSnapshot = PaperSnaps
                 id = it.id,
                 x = it.x.coerceIn(0f, 1f),
                 y = it.y.coerceIn(0f, 1f),
-                rotation = it.rotation.coerceIn(-360f, 360f), scale = it.scale.coerceIn(.5f, 2f)
+                rotation = it.rotation.coerceIn(-360f, 360f), scale = it.scale.coerceIn(stickerScaleRange)
             )
         }
     ).canonicalForCloud()

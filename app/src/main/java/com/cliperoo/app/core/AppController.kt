@@ -107,6 +107,7 @@ class AppController(
     fun movePaperSticker(id: String, x: Float, y: Float, rotation: Float? = null, scale: Float? = null) {
         val profile = draft.value?.takeIf { it.id == state.value.profile.id } ?: return
         val paper = profile.paper
+        val nextScale = scale?.coerceIn(stickerScaleRange)
         val nx = x.coerceIn(0f, 1f)
         val ny = y.coerceIn(0f, 1f)
         val stickerIndex = if (id.startsWith("sticker:")) id.substringAfter(':').toIntOrNull()
@@ -116,11 +117,11 @@ class AppController(
         applyProfileEdit(profile.copy(paper = paper.copy(
             stickers = paper.stickers.mapIndexed { index, sticker ->
                 if (index == stickerIndex) sticker.copy(x = nx, y = ny, rotation = rotation ?: sticker.rotation,
-                    scale = scale ?: sticker.scale) else sticker
+                    scale = nextScale ?: sticker.scale) else sticker
             },
             photos = paper.photos.mapIndexed { index, photo ->
                 if (index == photoIndex) photo.copy(x = nx, y = ny, rotation = rotation ?: photo.rotation,
-                    scale = scale ?: photo.scale) else photo
+                    scale = nextScale ?: photo.scale) else photo
             }
         )))
     }

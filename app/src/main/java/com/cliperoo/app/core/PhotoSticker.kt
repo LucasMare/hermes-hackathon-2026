@@ -41,7 +41,7 @@ data class PhotoSticker(
     val rotation: Float = 0f
 ) {
     init {
-        require(x in 0f..1f && y in 0f..1f && scale in .5f..2f && rotation in -180f..180f)
+        require(x in 0f..1f && y in 0f..1f && scale in stickerScaleRange && rotation in -180f..180f)
     }
     companion object {
         // A signature references the first photo inside THIS snapshot, never a live collection.

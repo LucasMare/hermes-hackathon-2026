@@ -63,7 +63,7 @@ private fun String.positions(count: Int, rotationLimit: Int): List<Sticker> {
         val y = record.substring(5, 10).toInt() / 10000f
         val scale = record.substring(10, 15).toInt() / 10000f
         val rotation = (record.substring(15).toInt() - rotationLimit * 1000) / 1000f
-        require(x in 0f..1f && y in 0f..1f && scale in .5f..2f && rotation in -rotationLimit.toFloat()..rotationLimit.toFloat())
+        require(x in 0f..1f && y in 0f..1f && scale in stickerScaleRange && rotation in -rotationLimit.toFloat()..rotationLimit.toFloat())
         Sticker("", x, y, rotation, scale)
     }
 }

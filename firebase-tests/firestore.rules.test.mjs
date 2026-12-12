@@ -613,3 +613,27 @@ test('V4.2 binds geometry, material and expression to both original snapshots', 
   await assertFails(updateDoc(event(bob), {'joinerSnapshot.appearance.material': 'wood'}));
   await assertFails(getDoc(event(stranger)));
 });
+
+test('larger photo and symbol placements are bounded in both Paper formats', async () => {
+  const db = testEnv.authenticatedContext('alice').firestore();
+  const ref = doc(db, 'clipInvitations', 'ABCDEFGHJKMNPQ23');
+  const bytes = Bytes.fromUint8Array(new Uint8Array(64));
+  const own = snapshot('alice', 'Alice', 'star');
+  const largeSticker = {...own.paper.stickers[0], scale: 2.5};
+  const largePhoto = {image: bytes, x: .3, y: .5, scale: 2.5, rotation: 0};
+  const legacy = {...own.paper, stickers: [largeSticker], photos: [largePhoto]};
+  const record = (scale, rotation) => '0500005000' + scale + rotation;
+  const packed = {style: 'cream', stickers: [], packed: {
+    assetKeys: ['a'], assetLengths: '00064', assetBytes: bytes,
+    photoRefs: ['a'], photoPos: record('25000', '180000'),
+    stickerRefs: ['star'], stickerPos: record('25000', '360000')
+  }};
+  const invitation = paper => setDoc(ref, openInviteDoc(ref.id, 'alice', {...own, paper}));
+  await assertFails(invitation({...legacy, stickers: [{...largeSticker, scale: 2.5001}]}));
+  await assertFails(invitation({...legacy, photos: [{...largePhoto, scale: 2.5001}]}));
+  await assertFails(invitation({...packed, packed: {...packed.packed, photoPos: record('25001', '180000')}}));
+  await assertFails(invitation({...packed, packed: {...packed.packed, stickerPos: record('25001', '360000')}}));
+  await assertSucceeds(invitation(legacy));
+  const otherRef = doc(db, 'clipInvitations', 'ABCDEFGHJKMNPQ24');
+  await assertSucceeds(setDoc(otherRef, openInviteDoc(otherRef.id, 'alice', {...own, paper: packed})));
+});

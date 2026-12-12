@@ -26,7 +26,7 @@
         </intent>
     </queries>
 
-    <application android:icon="@drawable/clipper_plastic_happy" android:allowBackup="false" android:label="Cliperoo" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false" android:label="Cliperoo" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service android:name=".nfc.ClipHostService" android:exported="true"
             android:permission="android.permission.BIND_NFC_SERVICE">
             <intent-filter><action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" /></intent-filter>

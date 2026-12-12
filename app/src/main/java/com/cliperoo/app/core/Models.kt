@@ -4,6 +4,7 @@ import java.util.UUID
 
 enum class ClipperMood { HAPPY, RESTLESS, FRUSTRATED, EXHAUSTED }
 enum class Mode { DEMO, LIVE }
+internal val stickerScaleRange = .5f..2.5f
 data class Sticker(val id: String, val x: Float, val y: Float, val rotation: Float = 0f, val scale: Float = 1f)
 data class Paper(
     val style: String = "cream",
