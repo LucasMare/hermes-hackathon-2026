@@ -90,7 +90,7 @@ fun ClipScreen(state: LocalState, socialStatus: SocialStatus, controller: AppCon
                     canInspect = active)
             } else {
                 key(state.profile.id) {
-                    AutomaticClip(controller, state.profile.name, active, onClose)
+                    AutomaticClip(controller, state.profile.id, state.profile.name, active, onClose)
                 }
             }
         }

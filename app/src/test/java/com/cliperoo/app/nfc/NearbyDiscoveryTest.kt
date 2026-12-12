@@ -38,11 +38,10 @@ class NearbyDiscoveryTest {
         assertNull(nearbyNameBytes("  "))
     }
 
-    @Test fun nfcPrefersTheDeviceThatCanEmulateACard() {
+    @Test fun olderPeersCanStillAdvertiseTheNfcCapabilityFlag() {
         val reader = NearbyBeacon(1, canHost = false)
         val card = NearbyBeacon(2, canHost = false, canEmulateNfc = true)
-        assertFalse(localEmulatesNfc(reader, card))
-        assertTrue(localEmulatesNfc(card, reader))
+        assertEquals(reader, NearbyBeacon.decode(reader.encode()))
         assertEquals(card, NearbyBeacon.decode(card.encode()))
     }
 

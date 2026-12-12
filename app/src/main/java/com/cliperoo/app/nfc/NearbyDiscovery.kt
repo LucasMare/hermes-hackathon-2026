@@ -51,9 +51,6 @@ internal fun localHosts(local: NearbyBeacon, peer: NearbyBeacon): Boolean {
     return local.id.toULong() < peer.id.toULong()
 }
 
-internal fun localEmulatesNfc(local: NearbyBeacon, peer: NearbyBeacon): Boolean =
-    local.canEmulateNfc && (!peer.canEmulateNfc || localHosts(local, peer))
-
 private const val DISCOVERY_MARKER = 0xffff
 internal fun nearbyAdvertisement(beacon: NearbyBeacon): AdvertiseData = AdvertiseData.Builder()
     .addManufacturerData(DISCOVERY_MARKER, beacon.encode()).build()

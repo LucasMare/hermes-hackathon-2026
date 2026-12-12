@@ -21,6 +21,30 @@ class NearbyParticipantsTest {
         assertTrue(rows.first().eligible)
     }
 
+    @Test fun changedBeaconOnTheSameEndpointRetiresTheOldRowAndIgnoresDelayedPackets() {
+        val old = NearbyBeacon(2, canHost = true)
+        val replacement = old.copy(id = 9)
+        cache.observe(old, "same endpoint", "Old visit", 100)
+        cache.observe(NearbyBeacon(3, canHost = true), "another endpoint", "Friend", 200)
+        cache.observe(replacement, "same endpoint", "Friend", 4900)
+        cache.observe(old, "same endpoint", "Old visit", 4901)
+        cache.observe(replacement, "rotated endpoint", "Friend", 5000)
+        val rows = cache.snapshot(5001)
+        assertEquals(listOf(9L, 3L), rows.map { it.id })
+        assertEquals("rotated endpoint", rows.first().endpoint)
+    }
+
+    @Test fun quicklyReopeningBluetoothReusesTheIdentityUntilItsLeaseExpires() {
+        var next = 9L
+        val ids = NearbyVisitIdentity { next++ }
+        val first = ids.acquire("owner", 0, 0)
+        ids.depart("owner", first, 40_000)
+        assertEquals(first, ids.acquire("owner", 0, 69_000))
+        assertNotEquals(first, ids.acquire("owner", 0, 100_000))
+        val other = ids.acquire("other owner", 0, 100_001)
+        assertNotEquals(other, ids.acquire("other owner", 1, 100_002))
+    }
+
     @Test fun availabilityBoundariesAndRediscoveryKeepTheSameRow() {
         val friend = NearbyBeacon(2, canHost = true)
         cache.observe(friend, "first", null, 0)

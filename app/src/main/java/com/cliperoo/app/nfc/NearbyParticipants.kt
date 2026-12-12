@@ -9,6 +9,27 @@ internal object NearbyTiming {
     const val CONNECT_MS = 9_000L
 }
 
+/** A short-lived local lease keeps a quick Bluetooth exit/re-entry on the same beacon ID. */
+internal class NearbyVisitIdentity(private val newId: () -> Long) {
+    private data class Visit(val owner: String, val epoch: Int, val id: Long, val at: Long)
+    private var recent: Visit? = null
+
+    fun acquire(owner: String, epoch: Int, now: Long): Long {
+        val id = recent?.takeIf {
+            it.owner == owner && it.epoch == epoch && now - it.at in 0..NearbyTiming.RETAIN_MS
+        }?.id ?: newId()
+        recent = Visit(owner, epoch, id, now)
+        return id
+    }
+
+    fun depart(owner: String, id: Long, now: Long) {
+        val visit = recent ?: return
+        if (visit.owner == owner && visit.id == id) recent = visit.copy(at = now)
+    }
+}
+
+internal val BluetoothVisitIdentity = NearbyVisitIdentity(NearbyBeacon::sessionId)
+
 internal enum class NearbyAvailability { AVAILABLE, RECONNECTING, UNAVAILABLE }
 
 internal data class NearbyParticipant<T>(
@@ -24,24 +45,39 @@ internal data class NearbyParticipant<T>(
 
 /** Owned by one Clip-it visit. The endpoint is only useful for a fresh local link. */
 internal class NearbyParticipants<T>(private val localId: Long) {
-    private val peers = linkedMapOf<Long, NearbyParticipant<T>>()
+    private data class Entry<T>(val peer: NearbyParticipant<T>, val position: Long)
+    private val peers = mutableMapOf<Long, Entry<T>>()
+    private val retired = linkedMapOf<Long, Long>()
+    private var nextPosition = 0L
 
     fun observe(beacon: NearbyBeacon, endpoint: T, name: String?, seenAt: Long) {
         if (beacon.id == localId) return
         expire(seenAt)
+        if (beacon.id in retired) return
         val old = peers[beacon.id]
-        if (old != null && seenAt < old.lastSeen) return
+        if (old != null && seenAt < old.peer.lastSeen) return
+        // Use the scanner's endpoint only to replace an older beacon seen on that same endpoint.
+        // Profiles with identical names still appear separately.
+        val replaced = peers.values.firstOrNull { it.peer.id != beacon.id && it.peer.endpoint == endpoint }
+        if (replaced != null) {
+            if (seenAt <= replaced.peer.lastSeen) return
+            peers.remove(replaced.peer.id)
+            if (retired.size >= 48) retired.remove(retired.keys.first())
+            retired[replaced.peer.id] = seenAt
+        }
         if (old == null && peers.size >= 24) return
-        peers[beacon.id] = NearbyParticipant(beacon, endpoint, name ?: old?.displayName, seenAt)
+        val peer = NearbyParticipant(beacon, endpoint, name ?: old?.peer?.displayName, seenAt)
+        peers[beacon.id] = Entry(peer, old?.position ?: replaced?.position ?: nextPosition++)
     }
 
     private fun expire(now: Long) {
-        peers.values.removeAll { now - it.lastSeen > NearbyTiming.RETAIN_MS }
+        peers.values.removeAll { now - it.peer.lastSeen > NearbyTiming.RETAIN_MS }
+        retired.values.removeAll { now - it > NearbyTiming.RETAIN_MS }
     }
 
     fun snapshot(now: Long): List<NearbyParticipant<T>> {
         expire(now)
-        return peers.values.map { peer ->
+        return peers.values.sortedBy { it.position }.map { (peer) ->
             val age = now - peer.lastSeen
             val availability = when {
                 age <= NearbyTiming.AVAILABLE_MS -> NearbyAvailability.AVAILABLE
@@ -53,7 +89,11 @@ internal class NearbyParticipants<T>(private val localId: Long) {
         }
     }
 
-    fun clear() { peers.clear() }
+    fun clear() {
+        peers.clear()
+        retired.clear()
+        nextPosition = 0
+    }
 }
 
 /** A discovered group stays in explicit choice mode even when its advertisements drop out. */
