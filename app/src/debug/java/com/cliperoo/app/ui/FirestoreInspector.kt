@@ -113,7 +113,9 @@ private fun estimatedBytes(value: Any?): Int = when (value) {
     }
     HorizontalDivider()
     Text("Participant Archive", style = MaterialTheme.typography.titleLarge)
-    TextButton(enabled = !session.loading, onClick = { scope.launch { controller.session.refreshArchive() } }) { Text("Reload Archive from server") }
+    TextButton(enabled = !session.loading && !session.archiveLoading,
+        onClick = { scope.launch { controller.session.refreshArchive() } }) { Text("Reload Archive from server") }
+    session.archiveError?.let { Text(it) }
     current.archive.forEach { event ->
         Text("${event.id} · ${java.time.Instant.ofEpochMilli(event.createdAt)}")
         listOf(event.own, event.other).forEach { snap ->
@@ -148,10 +150,11 @@ private fun estimatedBytes(value: Any?): Int = when (value) {
     TextButton(enabled = state.signedIn && !state.loading, onClick = {
         scope.launch { controller.session.reloadInspectorProfile() }
     }) { Text("Reload cloud profile") }
-    TextButton(enabled = state.signedIn && !state.loading, onClick = { scope.launch { controller.session.refreshArchive() } }) {
+    TextButton(enabled = state.signedIn && !state.loading && !state.archiveLoading,
+        onClick = { scope.launch { controller.session.refreshArchive() } }) {
         Text("Reload cloud Archive")
     }
-    state.error?.let { Text(it) }
+    (state.error ?: state.archiveError)?.let { Text(it) }
     pending?.let { action ->
         AlertDialog(onDismissRequest = { pending = null }, title = { Text(action) },
             text = { Text(operations.getValue(action)) },
