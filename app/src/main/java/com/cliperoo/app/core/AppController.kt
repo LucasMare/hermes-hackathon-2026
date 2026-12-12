@@ -83,6 +83,21 @@ class AppController(
         val next=if(p.stickers.any { it.id==id }) p.stickers.filterNot { it.id==id } else p.stickers+Sticker(id, .12f+(n%3)*.32f, .22f+(n/3)*.24f, if(n%2==0) -8f else 8f)
         applyProfileEdit(profile.copy(paper = p.copy(stickers = next)))
     }
+    fun movePaperSticker(id: String, x: Float, y: Float, rotation: Float? = null, scale: Float? = null) {
+        val profile = draft.value?.takeIf { it.id == state.value.profile.id } ?: return
+        val paper = profile.paper
+        val nx = x.coerceIn(0f, 1f)
+        val ny = y.coerceIn(0f, 1f)
+        applyProfileEdit(profile.copy(paper = paper.copy(
+            stickers = paper.stickers.map {
+                if (it.id == id) it.copy(x = nx, y = ny, rotation = rotation ?: it.rotation, scale = scale ?: it.scale) else it
+            },
+            photos = paper.photos.map {
+                if (it.image.id == id) it.copy(x = nx, y = ny, rotation = rotation ?: it.rotation, scale = scale ?: it.scale) else it
+            }
+        )))
+    }
+
     fun placePhoto(photo: PhotoSticker, asSeal: Boolean = false): Boolean {
         val profile = editableProfile()
         val current = profile.paper.photos

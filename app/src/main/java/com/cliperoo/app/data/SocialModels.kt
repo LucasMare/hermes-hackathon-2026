@@ -135,7 +135,7 @@ fun receivedStickersFromArchive(archive: List<ClipEvent>): Set<String> =
 
 internal fun Paper.deepCopy(): Paper = copy(
     photos = photos.toList(),
-    stickers = stickers.map { Sticker(it.id, it.x, it.y, it.rotation) }
+    stickers = stickers.map { it.copy() }
 )
 
 internal fun PaperSnapshot.deepCopy(): PaperSnapshot = copy(
@@ -161,7 +161,7 @@ internal fun Profile.toValidatedCloudProfile(uid: String): Profile {
             id = sticker.id,
             x = sticker.x.coerceIn(0f, 1f),
             y = sticker.y.coerceIn(0f, 1f),
-            rotation = sticker.rotation.coerceIn(-360f, 360f)
+            rotation = sticker.rotation.coerceIn(-360f, 360f), scale = sticker.scale.coerceIn(.5f, 2f)
         )
     }
     return Profile(
@@ -178,7 +178,7 @@ internal fun Profile.toSanitizedInitialProfile(uid: String): Profile {
     val safeStickers = paper.stickers
         .filter { it.id in stickerCatalog }
         .take(SocialConstants.MAX_STICKERS_PER_PAPER)
-        .map { Sticker(it.id, it.x.coerceIn(0f, 1f), it.y.coerceIn(0f, 1f), it.rotation.coerceIn(-360f, 360f)) }
+        .map { it.copy(x = it.x.coerceIn(0f, 1f), y = it.y.coerceIn(0f, 1f), rotation = it.rotation.coerceIn(-360f, 360f), scale = it.scale.coerceIn(.5f, 2f)) }
     return Profile(
         id = uid,
         name = name.trim().take(SocialConstants.MAX_NAME_LENGTH),
@@ -200,7 +200,7 @@ internal fun PaperSnapshot.normalizedForComparison(): PaperSnapshot = PaperSnaps
                 id = it.id,
                 x = it.x.coerceIn(0f, 1f),
                 y = it.y.coerceIn(0f, 1f),
-                rotation = it.rotation.coerceIn(-360f, 360f)
+                rotation = it.rotation.coerceIn(-360f, 360f), scale = it.scale.coerceIn(.5f, 2f)
             )
         }
     )

@@ -6,6 +6,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import com.cliperoo.app.core.photoSeal
@@ -82,6 +84,7 @@ fun PaperSheet(
     compact: Boolean = false,
     selectedStickerId: String? = null,
     onStickerTap: ((Sticker) -> Unit)? = null,
+    onStickerMove: ((String, Float, Float) -> Unit)? = null,
     height: Dp = 300.dp,
     modifier: Modifier = Modifier,
     finish: com.cliperoo.app.core.PaperFinish = com.cliperoo.app.core.PaperFinish.from(wellbeing)
@@ -114,7 +117,6 @@ fun PaperSheet(
     val stickerSize = if (compact) 36.dp else 48.dp
     val stickerEmojiSize = if (compact) 20.sp else 26.sp
     val clipperSize = if (compact) 64.dp else 104.dp
-    val sheetTilt = if (strainFraction > 0.55f && !compact) -0.8f * ((strainFraction - 0.55f) / 0.45f) else 0f
 
     val accessibilityText = buildString {
         append(paperStyleLabel(paper.style))
@@ -156,7 +158,7 @@ fun PaperSheet(
                 .fillMaxWidth()
                 .height(height)
                 .align(Alignment.BottomCenter)
-                .rotate(sheetTilt),
+    ,
             shape = RoundedCornerShape(2.dp),
             color = weatheredBg,
             border = BorderStroke(1.2.dp, weatheredEdge),
@@ -182,46 +184,34 @@ fun PaperSheet(
                     }
                 }
 
-                // Placed stickers using normalized 0..1 coordinates safely bounded inside paper
-                val usableW = (innerW - stickerSize).coerceAtLeast(1.dp)
-                val usableH = (innerH - stickerSize - if (signatureId != null) 28.dp else 0.dp).coerceAtLeast(1.dp)
-                paper.stickers.forEach { sticker ->
+                // Normalized travel is the space left after accounting for the sticker footprint.
+                paper.stickers.forEach { sticker -> androidx.compose.runtime.key(sticker.id) {
                     val emoji = stickerCatalog[sticker.id].orEmpty()
                     if (emoji.isNotEmpty()) {
-                        val normX = sticker.x.coerceIn(0.03f, 0.78f)
-                        val normY = sticker.y.coerceIn(0.05f, 0.85f)
-                        val isSelected = selectedStickerId == sticker.id
+                        val edge = (stickerSize * sticker.scale).coerceAtMost(minOf(innerW, innerH) * .65f)
+                        val travelW = (innerW - edge).coerceAtLeast(1.dp)
+                        val travelH = (innerH - edge).coerceAtLeast(1.dp)
                         DieCutStickerBadge(
-                            emoji = emoji,
-                            label = stickerLabel(sticker.id),
-                            rotation = sticker.rotation,
-                            badgeSize = stickerSize,
-                            emojiSizeSp = stickerEmojiSize.value,
-                            selected = isSelected,
-                            alpha = 1f,
-                            onClick = onStickerTap?.let { handler -> { handler(sticker) } },
-                            modifier = Modifier.offset(
-                                x = usableW * normX,
-                                y = usableH * normY
-                            )
+                            emoji, stickerLabel(sticker.id), sticker.rotation, edge,
+                            stickerEmojiSize.value * sticker.scale, selectedStickerId == sticker.id, 1f,
+                            onStickerTap?.let { { it(sticker) } },
+                            Modifier.offset(x = travelW * sticker.x, y = travelH * sticker.y)
+                                .moveSticker(sticker, travelW, travelH, onStickerTap, onStickerMove)
                         )
                     }
-                }
-
-                paper.photos.forEach { photo ->
+                } }
+                paper.photos.forEach { photo -> androidx.compose.runtime.key(photo.image.id) {
                     val edge = (stickerSize * photo.scale).coerceAtMost(minOf(innerW, innerH) * .65f)
                     val selected = selectedStickerId == photo.image.id
-                    val position = Modifier.offset(
-                        x = (innerW - edge).coerceAtLeast(0.dp) * photo.x,
-                        y = (innerH - edge - 32.dp).coerceAtLeast(0.dp) * photo.y
-                    ).size(edge).rotate(photo.rotation)
+                    val travelW = (innerW - edge).coerceAtLeast(1.dp)
+                    val travelH = (innerH - edge).coerceAtLeast(1.dp)
+                    val placement = Sticker(photo.image.id, photo.x, photo.y, photo.rotation, photo.scale)
+                    val position = Modifier.offset(x = travelW * photo.x, y = travelH * photo.y).size(edge)
+                        .moveSticker(placement, travelW, travelH, onStickerTap, onStickerMove).rotate(photo.rotation)
                     PhotoBadge(photo.image, position
                         .then(if (selected) Modifier.border(2.dp, CliperooColors.SageDeep, RoundedCornerShape(6.dp)) else Modifier)
-                        .then(if (onStickerTap != null) Modifier.clickable {
-                            onStickerTap(Sticker(photo.image.id, photo.x, photo.y, photo.rotation))
-                        } else Modifier))
-                }
-
+                        .then(if (onStickerTap != null) Modifier.clickable { onStickerTap(placement) } else Modifier))
+                } }
                 // Distinct wax-seal signature stamp at bottom-start
                 if (signatureId != null) {
                     val sigEmoji = stickerCatalog[signatureId].orEmpty()
@@ -402,5 +392,29 @@ private fun DrawScope.drawPaperCreases(strainFraction: Float) {
             center = Offset(w * 0.22f, h * 0.74f),
             style = Stroke(width = 2.dp.toPx())
         )
+    }
+}
+
+
+@Composable
+private fun Modifier.moveSticker(sticker: Sticker, width: Dp, height: Dp,
+                                  select: ((Sticker) -> Unit)?, move: ((String, Float, Float) -> Unit)?): Modifier {
+    if (move == null) return this
+    val current by androidx.compose.runtime.rememberUpdatedState(sticker)
+    val choose by androidx.compose.runtime.rememberUpdatedState(select)
+    val update by androidx.compose.runtime.rememberUpdatedState(move)
+    return pointerInput(sticker.id, width, height) {
+        var position = Offset.Zero
+        val w = width.toPx()
+        val h = height.toPx()
+        detectDragGestures(onDragStart = {
+            position = Offset(current.x, current.y)
+            choose?.invoke(current)
+        }) { event, delta ->
+            event.consume()
+            position = Offset((position.x + delta.x / w).coerceIn(0f, 1f),
+                (position.y + delta.y / h).coerceIn(0f, 1f))
+            update(sticker.id, position.x, position.y)
+        }
     }
 }

@@ -529,7 +529,7 @@ internal fun parsePaper(map: Map<String, Any?>): Paper {
         val x = (stickerMap[FirestoreFields.STICKER_X] as? Number)?.toFloat() ?: 0f
         val y = (stickerMap[FirestoreFields.STICKER_Y] as? Number)?.toFloat() ?: 0f
         val rotation = (stickerMap[FirestoreFields.STICKER_ROTATION] as? Number)?.toFloat() ?: 0f
-        Sticker(id = id, x = x, y = y, rotation = rotation)
+        Sticker(id = id, x = x, y = y, rotation = rotation, scale = (stickerMap["scale"] as? Number)?.toFloat() ?: 1f)
     }
     val rawPhotos = map["photos"] as? List<*> ?: emptyList<Any>()
     require(rawPhotos.size <= PhotoSticker.MAX_COUNT)
@@ -550,7 +550,7 @@ internal fun paperToMap(paper: Paper): Map<String, Any> = hashMapOf<String, Any>
             FirestoreFields.STICKER_X to sticker.x.toDouble(),
             FirestoreFields.STICKER_Y to sticker.y.toDouble(),
             FirestoreFields.STICKER_ROTATION to sticker.rotation.toDouble()
-        )
+        ).apply { if (sticker.scale != 1f) put("scale", sticker.scale.toDouble()) }
     }
 ).apply {
     if (paper.photos.isNotEmpty()) put("photos", paper.photos.map {

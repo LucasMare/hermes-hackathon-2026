@@ -130,7 +130,7 @@ fun PaperEditorScreen(
         PaperSheet(
             paper = state.profile.paper,
             wellbeing = state.wellbeing,
-            signatureId = state.profile.signature,
+            onStickerMove = if (canEdit) { id, x, y -> controller.movePaperSticker(id, x, y) } else null,
             ownerName = state.profile.name.ifBlank { null },
             showClipper = true,
             selectedStickerId = selectedStickerId,
@@ -201,6 +201,19 @@ fun PaperEditorScreen(
         // Selected sticker detail bar (if user tapped a sticker on the sheet)
         val activeSticker = state.profile.paper.stickers.firstOrNull { it.id == selectedStickerId }
         if (activeSticker != null) {
+            Adjust("Across", activeSticker.x, 0f..1f, canEdit) {
+                controller.movePaperSticker(activeSticker.id, it, activeSticker.y)
+            }
+            Adjust("Down", activeSticker.y, 0f..1f, canEdit) {
+                controller.movePaperSticker(activeSticker.id, activeSticker.x, it)
+            }
+            Adjust("Size", activeSticker.scale, .5f..2f, canEdit) {
+                controller.movePaperSticker(activeSticker.id, activeSticker.x, activeSticker.y, scale = it)
+            }
+            Adjust("Angle", activeSticker.rotation.coerceIn(-180f, 180f), -180f..180f, canEdit) {
+                controller.movePaperSticker(activeSticker.id, activeSticker.x, activeSticker.y, rotation = it)
+            }
+
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -298,61 +311,11 @@ fun PaperEditorScreen(
             }
         }
 
-        // Decorative stickers tray
-        SectionCard(
-            title = "Stickers on your paper",
-            subtitle = "Tap to place or remove (${state.profile.paper.stickers.size + state.profile.paper.photos.size}/8 placed)."
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                stickerCatalog.entries.chunked(4).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        row.forEach { (id, emoji) ->
-                            val placed = state.profile.paper.stickers.any { it.id == id }
-                            val fromFriend = id in receivedSigIds
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(64.dp)
-                                    .clickable(enabled = canEdit && (placed || !state.profile.paper.full)) {
-                                        controller.toggleSticker(id)
-
-                                        if (placed && selectedStickerId == id) selectedStickerId = null
-                                    }
-                                    .semantics {
-                                        contentDescription = "${stickerLabel(id)} sticker, ${if (placed) "placed" else "not placed"}"
-                                    },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (placed) CliperooColors.SageSoft else CliperooColors.DeskSurface,
-                                border = BorderStroke(
-                                    width = if (placed) 2.dp else 1.dp,
-                                    color = if (placed) CliperooColors.SagePrimary else CliperooColors.DeskBorder
-                                )
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(text = emoji, fontSize = 22.sp)
-                                        Text(
-                                            text = if (fromFriend) "Shared" else stickerShortName(id),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (fromFriend) CliperooColors.Terracotta else CliperooColors.MutedInk
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // Received friend signatures shelf (if any CLIP events exist)
         if (receivedSignatures.isNotEmpty()) {
             SectionCard(
-                title = "Signatures received from CLIPs",
-                subtitle = "Originals stay preserved inside your Archive; tap one to echo it on your live paper."
+                title = "Collected stickers",
+                subtitle = "Tap a collected sticker to place it on your Paper."
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     receivedSignatures.chunked(4).forEach { row ->
@@ -396,51 +359,7 @@ fun PaperEditorScreen(
             }
         }
 
-        // Signature seal selector (distinct from decorative stickers)
-        SectionCard(
-            title = "Your signature seal",
-            subtitle = "Clipper wears this seal. Friends receive a copy when you CLIP together."
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                stickerCatalog.entries.chunked(4).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        row.forEach { (id, emoji) ->
-                            val selected = state.profile.signature == id
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(54.dp)
-                                    .clickable(enabled = canEdit, role = Role.RadioButton) {
-                                        controller.signature(id)
 
-                                    }
-                                    .semantics {
-                                        contentDescription = "${stickerLabel(id)} signature seal"
-                                    },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) CliperooColors.TerracottaWash else CliperooColors.DeskSurface,
-                                border = BorderStroke(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) CliperooColors.Terracotta else CliperooColors.DeskBorder
-                                )
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(text = emoji, fontSize = 22.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = "Current seal: ${(stickerCatalog[state.profile.signature] ?: "Photo")} ${stickerLabel(state.profile.signature)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = CliperooColors.Terracotta
-                )
-            }
-        }
     }
 }
 

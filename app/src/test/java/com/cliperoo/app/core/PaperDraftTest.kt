@@ -19,6 +19,19 @@ class PaperDraftTest {
         override fun save(state: LocalState) { encoded = LocalStateJson.encode(state) }
     }
 
+    @Test fun normalizedPlacementAndSlidersShareTheDraft() = runBlocking {
+        val store = JsonStore(LocalState(original))
+        val app = AppController(store, DemoWellbeing(), DemoSocial())
+        app.beginPaperEdit()
+        app.movePaperSticker(photo.image.id, 1.3f, -.3f)
+        assertEquals(1f, app.paperDraft.value!!.paper.photos.single().x, 0f)
+        assertEquals(0f, app.paperDraft.value!!.paper.photos.single().y, 0f)
+        app.movePaperSticker("star", .4f, .5f, rotation = 30f, scale = 1.5f)
+        assertEquals(original, store.load().profile)
+        assertTrue(app.savePaperEdit())
+        assertEquals(1.5f, store.load().profile.paper.stickers.single().scale, 0f)
+    }
+
     @Test fun discardLeavesExactSavedPaperAndArchiveAcrossRestart() = runBlocking {
         val frozen = ClipEvent("old", 1, original.snapshot(), Profile("peer").snapshot())
         val store = JsonStore(LocalState(original, archive = listOf(frozen)))

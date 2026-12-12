@@ -30,7 +30,7 @@ internal object LocalStateJson {
     private fun paperJson(p: Paper) = JSONObject().put("style", p.style)
         .put("stickers", JSONArray(p.stickers.map {
             JSONObject().put("id", it.id).put("x", it.x.toDouble()).put("y", it.y.toDouble())
-                .put("rotation", it.rotation.toDouble())
+                .put("rotation", it.rotation.toDouble()).put("scale", it.scale.toDouble())
         }))
         .put("photos", JSONArray(p.photos.map {
             JSONObject().put("image", it.image.encoded).put("x", it.x.toDouble()).put("y", it.y.toDouble())
@@ -42,7 +42,7 @@ internal object LocalStateJson {
         list(o.getJSONArray("stickers")) {
             val s = it as JSONObject
             Sticker(s.getString("id"), s.getDouble("x").toFloat(), s.getDouble("y").toFloat(),
-                s.optDouble("rotation", 0.0).toFloat())
+                s.optDouble("rotation", 0.0).toFloat(), s.optDouble("scale", 1.0).toFloat())
         },
         list(o.optJSONArray("photos") ?: JSONArray()) {
             val s = it as JSONObject

@@ -4,7 +4,7 @@ import java.util.UUID
 
 enum class ClipperMood { HAPPY, RESTLESS, FRUSTRATED, EXHAUSTED }
 enum class Mode { DEMO, LIVE }
-data class Sticker(val id: String, val x: Float, val y: Float, val rotation: Float = 0f)
+data class Sticker(val id: String, val x: Float, val y: Float, val rotation: Float = 0f, val scale: Float = 1f)
 data class Paper(
     val style: String = "cream",
     val stickers: List<Sticker> = emptyList(),

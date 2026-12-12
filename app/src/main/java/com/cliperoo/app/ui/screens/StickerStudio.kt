@@ -60,8 +60,8 @@ internal fun StickerStudio(
     val collection = (saved.orEmpty() + paper.photos.map { it.image } + received).distinct()
     val current = collection.firstOrNull { it.id == selected }
     val usable = enabled && !busy && saved != null
-    fun place(photo: PhotoSticker, seal: Boolean = false) {
-        if (controller.placePhoto(photo, seal)) {
+    fun place(photo: PhotoSticker) {
+        if (controller.placePhoto(photo)) {
             feedback = ""
             select(photo.image.id)
         } else feedback = "Remove a sticker first. Each Paper holds eight stickers, including up to four photos."
@@ -89,7 +89,7 @@ internal fun StickerStudio(
         }
         if (current != null) {
             val placed = paper.photos.find { it.image == current }
-            if (current in received) Text("Received seal • preserved in Archive")
+            if (current in received) Text("Collected from a CLIP")
             if (placed == null) {
                 OutlinedButton(onClick = { place(PhotoSticker(current)) }, enabled = usable) { Text("Place on Paper") }
             } else {
@@ -98,12 +98,8 @@ internal fun StickerStudio(
                 Adjust("Down", placed.y, 0f..1f, usable) { place(placed.copy(y = it)) }
                 Adjust("Size", placed.scale, .5f..2f, usable) { place(placed.copy(scale = it)) }
                 Adjust("Angle", placed.rotation, -180f..180f, usable) { place(placed.copy(rotation = it)) }
-                val seal = paper.photoSeal(profile.signature) == current
-                OutlinedButton(onClick = { place(placed, true) }, enabled = usable && !seal) {
-                    Text(if (seal) "Current signature" else "Use as signature")
-                }
                 TextButton(onClick = { controller.removePhoto(current) }, enabled = usable) {
-                    Text(if (seal) "Remove and reset seal to moon" else "Remove from Paper")
+                    Text("Remove from Paper")
                 }
             }
             if (current in saved.orEmpty() && placed == null && savedPaper.photos.none { it.image == current }) {
@@ -133,7 +129,7 @@ internal fun StickerStudio(
 }
 
 @Composable
-private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
+internal fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>,
                    enabled: Boolean, change: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(78.dp), style = MaterialTheme.typography.labelLarge)
