@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 @Composable internal fun DeveloperTools(controller: AppController, back: () -> Unit) {
     var section by rememberSaveable { mutableStateOf("Wellbeing") }
     val sections = listOf("Wellbeing", "Notifications", "Account Manager", "Firebase Inspector",
-        "Proximity Diagnostics", "Application Reset")
+        "Proximity Diagnostics", "Living Clipper", "Application Reset")
     var expanded by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = back) { Text("Back to Settings") }
@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
         when (section) {
             "Wellbeing" -> WellbeingEditor(controller)
             "Notifications" -> NotificationTools(controller)
+            "Living Clipper" -> LivingClipperTools(controller)
             "Proximity Diagnostics" -> ProximityTools(controller)
             "Account Manager" -> AccountTools(controller)
             "Firebase Inspector" -> FirestoreInspector(controller)
@@ -208,4 +209,56 @@ private fun NotificationTools(controller: AppController) {
     }) { Text("Re-arm first-opening question for the next new session") }
     SyntheticAlertControls(controller.state.collectAsStateWithLifecycle().value.selectedApps)
     Text(feedback)
+}
+
+@Composable
+private fun LivingClipperTools(controller: AppController) {
+    val context = LocalContext.current
+    val gateway = controller.wellbeing as? AndroidWellbeingGateway
+    val scope = rememberCoroutineScope()
+    var mood by remember { mutableStateOf(ClipperMood.HAPPY) }
+    var delay by remember { mutableStateOf(true) }
+    var feedback by remember { mutableStateOf("") }
+    var permission by remember { mutableStateOf(false) }
+    var foreground by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var decision by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(context) {
+        while (true) {
+            permission = android.provider.Settings.canDrawOverlays(context)
+            foreground = HabitMonitorService.detectedForeground
+            error = HabitMonitorService.overlayError
+            decision = HabitMonitorService.lastEvaluation?.intervention
+            kotlinx.coroutines.delay(750L)
+        }
+    }
+    Text("Start faster habit checks in Settings. For a window test, turn on the five-second delay and switch to a selected app.")
+    Text("Overlay permission · ${if (permission) "granted" else "unavailable"}")
+    Text("Detected foreground · ${foreground ?: "unknown"}")
+    Text("Last intervention · ${decision ?: "none"}")
+    Text("Last overlay error · ${error ?: "none"}")
+    com.cliperoo.app.ui.components.ClipperMascot(mood, size = 52.dp, showAura = false)
+    ClipperMood.entries.forEach { option ->
+        TextButton({ mood = option }) { Text("Preview ${option.name.lowercase()}") }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Switch(delay, { delay = it })
+        Text("Five-second delay")
+    }
+    mapOf("Casual" to Dialogue.CASUAL, "Reflective" to Dialogue.REFLECTIVE,
+        "Concerned" to Dialogue.RESTLESS, "Positive" to Dialogue.POSITIVE).forEach { (label, topic) ->
+        TextButton({
+            val message = ClipperNotificationPolicy().message(topic, mood, AlertCategory.COMPANION)
+            feedback = if (HabitMonitorService.testOverlay(message, if (delay) 5_000L else 0L))
+                "Appearance queued. Open a selected app." else "Faster habit checks are stopped."
+        }) { Text("Show ${label.lowercase()} Clipper") }
+    }
+    TextButton({ HabitMonitorService.removeTestOverlay(); feedback = "Window removal requested." }) { Text("Remove active overlay") }
+    TextButton({
+        scope.launch {
+            withContext(Dispatchers.IO) { gateway?.resetCooldown() }
+            feedback = "Intervention cooldowns reset."
+        }
+    }, enabled = gateway != null) { Text("Reset intervention cooldowns") }
+    if (feedback.isNotBlank()) Text(feedback)
 }

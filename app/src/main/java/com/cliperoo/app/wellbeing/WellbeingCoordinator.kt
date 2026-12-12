@@ -175,7 +175,7 @@ class WellbeingCoordinator internal constructor(
                         firstQuestionDelivered = stored.firstQuestionDelivered || message.category == AlertCategory.INTENTION,
                         lastNotifiedMood = if (message.opportunity.startsWith("mood:")) mood else nextCheckpoint.lastNotifiedMood
                     )
-                } else intervention = "Android notification unavailable, or delivery conditions changed"
+                } else intervention = "Clipper delivery unavailable, or delivery conditions changed"
             }
         }
 

@@ -28,13 +28,15 @@ class AndroidWellbeingGateway(
     context: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val config: StrainConfig = StrainConfig(),
+    delivery: ClipperNotifier? = null,
+    private val passiveOverlay: () -> Boolean = { false },
 ) : WellbeingGateway {
 
     private val appContext = context.applicationContext
     private val accessChecker = AndroidUsageAccessChecker(appContext)
     private val appCatalog = AndroidInstalledAppCatalog(appContext)
     private val checkpointStore = SharedPreferencesCheckpointStore(appContext)
-    private val notifier = AndroidClipperNotifier(appContext)
+    private val notifier = delivery ?: AndroidClipperNotifier(appContext)
     private val coordinator = WellbeingCoordinator(
         usageAccessChecker = accessChecker,
         eventSource = AndroidUsageStatsSource(appContext),
@@ -45,7 +47,7 @@ class AndroidWellbeingGateway(
         notifier = notifier,
         allowManualTest = com.cliperoo.app.BuildConfig.DEBUG,
         notificationOptions = { AlertOptions.effective(appContext) },
-        alertContext = { NotificationResponses.enrich(appContext, it) },
+        alertContext = { NotificationResponses.enrich(appContext, it).copy(passiveOverlay = passiveOverlay()) },
         interactive = {
             appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true &&
                 appContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked != true

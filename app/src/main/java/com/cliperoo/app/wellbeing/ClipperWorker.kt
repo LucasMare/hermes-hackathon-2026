@@ -63,7 +63,7 @@ class ClipperWorker(context: Context, params: WorkerParameters) : Worker(context
         val context = applicationContext
         if (!AlertOptions.effective(context).permits(BuildConfig.USAGE_MODE == "LIVE",
                 AndroidUsageAccessChecker(context).isNotificationPermissionGranted(), LocalTime.now().hour)
-            || visible || isStopped) return Result.success()
+            || visible || isStopped || HabitMonitorService.running) return Result.success()
         val apps = LocalJsonStore(context).load().selectedApps
         if (apps.isNotEmpty()) {
             val evaluated = AndroidWellbeingGateway(context).evaluateFromBackground(apps)

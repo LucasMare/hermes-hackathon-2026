@@ -20,6 +20,7 @@ fun OnboardingScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
             Text("Choose what to enable as you go. You can revisit these details in Settings.")
             Capability("Usage Access", "If you enable special access in Android Settings, Clipper observes visits to the apps you select. Raw activity stays on this phone. Clipper cannot read messages or know why you opened an app.")
             Capability("Notifications", "Optional reminders let Clipper speak when you’re away. Android 13 and later asks for permission when you turn reminders on.")
+            Capability("Living Clipper", "Optional display-over-other-apps access lets Clipper briefly appear over selected apps. He cannot read the screen or app contents. Turn appearances on or off in Settings.")
             Capability("Nearby exchange", "NFC or Bluetooth passes an invitation while you host or join. Bluetooth needs Nearby Devices on recent Android versions. Older Android versions require Location permission for Bluetooth discovery. Cliperoo does not collect location data. Both people still confirm.")
             Capability("Photos", "Choose individual photos for Sticker Studio with Android’s photo picker.")
             Capability("Internet", "In live mode Firebase signs you in, connects invites and syncs your private Archive. Your peer can preview the frozen Paper, including its visible folds. Android allows network access without a permission prompt.")

@@ -15,6 +15,7 @@ data class ClipperNotificationMessage(
     val app: String? = null,
     val opportunity: String = "",
     val lineId: String = "",
+    val overlayOnly: Boolean = false,
 )
 
 data class AlertDelivery(val at: Long, val category: AlertCategory, val app: String?,
@@ -36,6 +37,7 @@ internal data class AlertContext(
     val cooldownUntil: Long = 0,
     val appQuestionUntil: Map<String, Long> = emptyMap(),
     val clipAt: Long? = null,
+    val passiveOverlay: Boolean = false,
 )
 
 internal data class AlertDecision(val reason: String, val message: ClipperNotificationMessage? = null)
@@ -102,7 +104,8 @@ class ClipperNotificationPolicy(private val random: Random = Random.Default) {
         if (reminder != null) return blocked("Intervention already delivered")
 
         if (!options.companion) return blocked("No contextual opportunity; companion messages disabled")
-        if (!c.engaged || app != null) return blocked("Waiting for observed activity outside selected apps")
+        val nearby = c.passiveOverlay && app != null && age != null && age in 0..45_000L
+        if (!nearby && (!c.engaged || app != null)) return blocked("Waiting for an eligible foreground context")
         if (today.size >= 3 || today.count { it.category == AlertCategory.COMPANION } >= 2)
             return blocked("Daily companion allowance or contextual reserve reached")
         if (cooldownHistory.lastOrNull()?.let { now - it.at < GLOBAL_GAP } == true ||
@@ -112,6 +115,9 @@ class ClipperNotificationPolicy(private val random: Random = Random.Default) {
         if (local.dayOfYear % 3 == 0) return blocked("Quiet companion day")
         val recentClip = c.clipAt?.takeIf { now - it in 0..60 * MINUTE }
         val topic = when {
+            nearby && c.recovery -> Dialogue.RECOVERY
+            nearby && mood == ClipperMood.HAPPY -> listOf(Dialogue.CASUAL, Dialogue.REFLECTIVE, Dialogue.POSITIVE).random(random)
+            nearby -> return blocked("Waiting for a settled period")
             recentClip != null && history.none { it.opportunity == "clip:$recentClip" } -> Dialogue.CLIP
             c.recovery -> Dialogue.RECOVERY
             mood != ClipperMood.HAPPY -> return blocked("Waiting for a settled period")
@@ -122,7 +128,8 @@ class ClipperNotificationPolicy(private val random: Random = Random.Default) {
         }
         val key = if (topic == Dialogue.CLIP) "clip:$recentClip" else "companion:${local.toLocalDate()}:$topic"
         if (history.any { it.opportunity == key }) return blocked("Companion topic already delivered today")
-        return AlertDecision(topic.name.lowercase(), message(topic, mood, AlertCategory.COMPANION, null, key, history))
+        return AlertDecision(topic.name.lowercase(), message(topic, mood, AlertCategory.COMPANION,
+            if (nearby) app else null, key, history).copy(overlayOnly = nearby))
     }
 
     internal fun message(topic: Dialogue, mood: ClipperMood, category: AlertCategory,
