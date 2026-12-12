@@ -38,11 +38,15 @@ internal data class AlertContext(
     val appQuestionUntil: Map<String, Long> = emptyMap(),
     val clipAt: Long? = null,
     val passiveOverlay: Boolean = false,
+    val interactive: Boolean = true,
 )
 
 internal data class AlertDecision(val reason: String, val message: ClipperNotificationMessage? = null)
 
-class ClipperNotificationPolicy(private val random: Random = Random.Default) {
+class ClipperNotificationPolicy internal constructor(
+    private val random: Random = Random.Default,
+    private val timing: InterventionTiming = InterventionTiming.active,
+) {
     internal fun evaluate(
         context: AlertContext,
         state: BehavioralCheckpoint,
@@ -55,64 +59,70 @@ class ClipperNotificationPolicy(private val random: Random = Random.Default) {
         val cooldownHistory = history.filter { it.at > state.alertCooldownResetAt }
         fun blocked(reason: String) = AlertDecision(reason)
         if (c.foreground) return blocked("Cliperoo is visible")
+        if (!c.interactive) return blocked("Screen locked or inactive")
         if (!options.enabled) return blocked("Notifications disabled")
         if (!options.permits(true, true, local.hour)) return blocked("Quiet hours")
         if (!c.snapshot.wellbeing.available || c.snapshot.availability != MonitoringAvailability.ACTIVE)
             return blocked("Usage data unavailable or paused")
         if (now < c.cooldownUntil) return blocked("Response pause active")
         val today = deliveriesToday(state, now, c.zone)
-        if (today.size >= DAILY_MAX) return blocked("Daily budget reached")
+        if (today.size >= timing.dailyTotal) return blocked("Daily budget reached")
 
         val app = c.app
         val start = c.sessionStart
         val age = start?.let { now - it }
         val mood = c.snapshot.wellbeing.mood
-        val question = app != null && age != null && age in 0..45_000L &&
-            (!state.firstQuestionDelivered || c.openings >= 3 ||
-                c.gapBeforeOpening?.let { it in 10_000..120_000L || it >= 30 * MINUTE } == true)
+        val question = app != null && age != null && age in timing.openingDelay..timing.openingWindow &&
+            (!state.firstQuestionDelivered || c.openings >= InterventionTiming.REOPENING_COUNT ||
+                c.gapBeforeOpening?.let { it in InterventionTiming.DISTINCT_OPENING_GAP..InterventionTiming.SHORT_RETURN_END || it >= InterventionTiming.LONG_BREAK } == true)
         val moodTopic = if (c.worsening && c.selectedLastSeen?.let { now - it in 0..2 * MINUTE } == true &&
             mood != ClipperMood.HAPPY && (state.lastNotifiedMood?.ordinal ?: -1) < mood.ordinal)
             topicForMood(mood) else null
         val sessionTopic = when {
-            age != null && age in 10 * MINUTE until 15 * MINUTE -> Dialogue.STRONG
-            age != null && age in 5 * MINUTE until 10 * MINUTE -> Dialogue.GENTLE
+            age != null && age in timing.strongAfter until timing.sessionWindowEnd -> Dialogue.STRONG
+            age != null && age in timing.gentleAfter until timing.strongAfter -> Dialogue.GENTLE
             else -> null
         }
-        val canQuestion = options.intentionality && question &&
+        val canQuestion = options.intentionality && c.passiveOverlay && question &&
             (c.appQuestionUntil[app] ?: 0L) <= now &&
-            cooldownHistory.none { it.category == AlertCategory.INTENTION && it.app == app && now - it.at < QUESTION_GAP }
+            cooldownHistory.none { it.category == AlertCategory.INTENTION && it.app == app && now - it.at < timing.sameAppQuestionGap }
         val reminder = if (options.wellbeing) moodTopic ?: sessionTopic else null
-        val contextKey = "session:$app:$start"
+        val legacySessionKey = "session:$app:$start"
+        val contextKey = if (timing.separateSessionMilestones) "$legacySessionKey:$sessionTopic" else legacySessionKey
         val intentKey = "opening:$app:$start"
         val candidates = buildList {
             if (moodTopic != null && options.wellbeing) add(Triple(AlertCategory.WELLBEING, moodTopic, "mood:${state.alertEpisode}:$mood"))
             if (canQuestion) add(Triple(AlertCategory.INTENTION, Dialogue.INTENTION, intentKey))
-            if (sessionTopic != null && options.wellbeing) add(Triple(AlertCategory.WELLBEING, sessionTopic, contextKey))
+            if (sessionTopic != null && options.wellbeing && history.none { it.opportunity == legacySessionKey }) add(Triple(AlertCategory.WELLBEING, sessionTopic, contextKey))
         }
         val next = candidates.firstOrNull { (_, _, key) -> history.none { it.opportunity == key } }
         if (next != null) {
-            // Reserve the interruption interval for questions and interventions. A quiet companion
-            // message cannot delay either, but it still consumes a daily slot.
-            val lastContextual = cooldownHistory.lastOrNull { it.category != AlertCategory.COMPANION }?.at
-            if (listOfNotNull(lastContextual, state.lastNotifiedAtMs).any { now - it < GLOBAL_GAP })
-                return blocked("Contextual notification cooldown")
+            if (today.count { it.category != AlertCategory.COMPANION } >= timing.dailyContextual)
+                return blocked("Daily contextual budget reached")
+            val previous = cooldownHistory.lastOrNull {
+                timing.companionSharesMinimumGap || it.category != AlertCategory.COMPANION
+            }?.at
+            if (listOfNotNull(previous, state.lastNotifiedAtMs).any { now - it < timing.minimumGap })
+                return blocked("Contextual intervention cooldown")
             val (category, topic, key) = next
-            return AlertDecision(topic.name.lowercase(), message(topic, mood, category, app, key, history))
+            return AlertDecision(topic.name.lowercase(), message(topic, mood, category, app, key, history)
+                .copy(overlayOnly = category == AlertCategory.INTENTION))
         }
         if (candidates.isNotEmpty()) return blocked("Already delivered for this opportunity")
-        if (question && options.intentionality) return blocked("Question cooldown for this app")
+        if (question && options.intentionality && c.passiveOverlay) return blocked("Question cooldown for this app")
         if (reminder != null) return blocked("Intervention already delivered")
 
         if (!options.companion) return blocked("No contextual opportunity; companion messages disabled")
-        val nearby = c.passiveOverlay && app != null && age != null && age in 0..45_000L
+        val nearby = c.passiveOverlay && app != null && age != null && age in timing.openingDelay..timing.openingWindow
         if (!nearby && (!c.engaged || app != null)) return blocked("Waiting for an eligible foreground context")
-        if (today.size >= 3 || today.count { it.category == AlertCategory.COMPANION } >= 2)
+        if (today.size >= timing.dailyTotal - timing.contextualReserve ||
+            today.count { it.category == AlertCategory.COMPANION } >= timing.dailyCompanion)
             return blocked("Daily companion allowance or contextual reserve reached")
-        if (cooldownHistory.lastOrNull()?.let { now - it.at < GLOBAL_GAP } == true ||
-            state.lastNotifiedAtMs?.let { now - it < GLOBAL_GAP } == true ||
-            cooldownHistory.lastOrNull { it.category == AlertCategory.COMPANION }?.let { now - it.at < 6 * 60 * MINUTE } == true)
+        if (cooldownHistory.lastOrNull()?.let { now - it.at < timing.minimumGap } == true ||
+            state.lastNotifiedAtMs?.let { now - it < timing.minimumGap } == true ||
+            cooldownHistory.lastOrNull { it.category == AlertCategory.COMPANION }?.let { now - it.at < timing.companionGap } == true)
             return blocked("Companion notification cooldown")
-        if (local.dayOfYear % 3 == 0) return blocked("Quiet companion day")
+        if (timing.quietCompanionDays && local.dayOfYear % 3 == 0) return blocked("Quiet companion day")
         val recentClip = c.clipAt?.takeIf { now - it in 0..60 * MINUTE }
         val topic = when {
             nearby && c.recovery -> Dialogue.RECOVERY
@@ -144,10 +154,7 @@ class ClipperNotificationPolicy(private val random: Random = Random.Default) {
     }
 
     companion object {
-        internal const val MINUTE = 60_000L
-        internal const val GLOBAL_GAP = 30 * MINUTE
-        internal const val QUESTION_GAP = 60 * MINUTE
-        internal const val DAILY_MAX = 5
+        internal const val MINUTE = MINUTE_MS
 
         internal fun topicForMood(mood: ClipperMood) = when (mood) {
             ClipperMood.HAPPY -> Dialogue.POSITIVE

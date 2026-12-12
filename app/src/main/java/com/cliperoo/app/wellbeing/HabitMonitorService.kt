@@ -79,6 +79,7 @@ class HabitMonitorService : Service() {
             val power = getSystemService(PowerManager::class.java)
             var cursor = System.currentTimeMillis()
             var lastSample = 0L
+            var openingCheckAt: Long? = null
             var foreground: String? = null
             var sampledAt = 0L
             var foregroundInvalidAfter = cursor
@@ -102,17 +103,16 @@ class HabitMonitorService : Service() {
             val gateway = AndroidWellbeingGateway(applicationContext, delivery = object : ClipperNotifier {
                 override fun notify(message: ClipperNotificationMessage): Boolean {
                     if (stopping) return false
-                    if (!optedIn() || message.category == AlertCategory.INTENTION) {
-                        return !message.overlayOnly && native.notify(message)
-                    }
+                    val overlayOnly = message.overlayOnly || message.category == AlertCategory.INTENTION
+                    if (!optedIn()) return !overlayOnly && native.notify(message)
                     val apps = store.load().selectedApps
                     val expected = message.app
-                    if (expected == null) return !message.overlayOnly && native.notify(message)
+                    if (expected == null) return !overlayOnly && native.notify(message)
                     val now = System.currentTimeMillis()
                     sampleForeground(now, source.queryEvents((now - 20_000).coerceAtLeast(0L), now))
                     if (foreground != expected) return false
                     val target = currentTarget(apps)
-                    if (target == null) return !message.overlayOnly && native.notify(message)
+                    if (target == null) return !overlayOnly && native.notify(message)
                     val delivered = runBlocking {
                         withContext(Dispatchers.Main.immediate) {
                             (!stopping && optedIn() && overlay.show(message, target)).also {
@@ -122,12 +122,12 @@ class HabitMonitorService : Service() {
                     }
                     overlayError = overlay.lastError
                     if (delivered) return true
-                    if (message.overlayOnly || stopping || overlay.showingAbove != null) return false
+                    if (overlayOnly || stopping || overlay.showingAbove != null) return false
                     val recheck = System.currentTimeMillis()
                     sampleForeground(recheck, source.queryEvents((recheck - 20_000).coerceAtLeast(0L), recheck))
                     return currentTarget(apps) == expected && native.notify(message)
                 }
-            }, passiveOverlay = { optedIn() && overlay.canShow() })
+            }, passiveOverlay = { optedIn() && overlay.canShow() && currentTarget(store.load().selectedApps) != null })
             while (isActive) {
                 val now = System.currentTimeMillis()
                 if (gateway.checkUsageAccess() != UsageAccessStatus.GRANTED) {
@@ -140,9 +140,13 @@ class HabitMonitorService : Service() {
                 val interactive = power.isInteractive && !ClipperWorker.visible &&
                     getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
                 val windowActive = overlay.showingAbove != null
+                overlayWindowState = overlay.windowState
                 val needsContext = request != null || windowActive || optedIn()
-                if (!interactive || lastScreenReset > sampledAt) clearForeground()
-                val events = if (interactive && (needsContext || now - lastSample >= 5_000)) {
+                if (!interactive || lastScreenReset > sampledAt) {
+                    clearForeground()
+                    openingCheckAt = null
+                }
+                val events = if (interactive && (needsContext || openingCheckAt?.let { now >= it } == true || now - lastSample >= 5_000)) {
                     source.queryEvents((now - 20_000).coerceAtLeast(0L), now).also { sampleForeground(now, it) }
                 } else null
                 if (windowActive && (!interactive || !overlay.canShow() || currentTarget(apps) != overlay.showingAbove ||
@@ -157,7 +161,7 @@ class HabitMonitorService : Service() {
                         "Open a selected, eligible app with overlay permission enabled"
                     } else {
                         withContext(Dispatchers.Main.immediate) {
-                            manualOverlay = !stopping && overlay.show(request.message, target)
+                            manualOverlay = !stopping && overlay.show(request.message, target, test = true)
                             overlay.lastError ?: if (!manualOverlay) "An appearance is already active" else null
                         }
                     }
@@ -167,21 +171,33 @@ class HabitMonitorService : Service() {
                         it.timestampMs > cursor && it.packageName in apps && it.type == UsageTransitionType.FOREGROUND_RESUMED
                     }.maxByOrNull { it.timestampMs }
                     lastError = if (events.queryFailed) "Android usage event query failed" else null
-                    opening?.let { cursor = it.timestampMs; lastOpening = it.timestampMs }
-                    if (apps.isNotEmpty() && (opening != null || now - lastSample >= 15_000) &&
+                    opening?.let {
+                        cursor = it.timestampMs
+                        lastOpening = it.timestampMs
+                        openingCheckAt = it.timestampMs + InterventionTiming.active.openingDelay
+                    }
+                    val openingCheckDue = openingCheckAt?.let { now >= it } == true
+                    if (openingCheckDue) openingCheckAt = null
+                    if (apps.isNotEmpty() && (opening != null || openingCheckDue || now - lastSample >= 15_000) &&
                         (!BuildConfig.DEBUG || gateway.checkpoint().manualTestStrain == null)) {
                         lastEvaluation = gateway.evaluateFromBackground(apps)
                         lastSample = now
                     }
                 }
                 val pollInterval = if (overlay.showingAbove != null || overlayTest.get() != null) 350L else 5_000L
-                withTimeoutOrNull(pollInterval) { wakeMonitor.receive() }
+                val untilOpening = openingCheckAt?.minus(System.currentTimeMillis())?.coerceAtLeast(1L)
+                withTimeoutOrNull(minOf(pollInterval, untilOpening ?: pollInterval)) { wakeMonitor.receive() }
             }
         }
         return START_NOT_STICKY
     }
 
     private var manualOverlay = false
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay.remove()
+    }
 
     override fun onDestroy() {
         stopping = true
@@ -191,6 +207,7 @@ class HabitMonitorService : Service() {
         overlayTest.set(null)
         overlay.remove()
         detectedForeground = null
+        overlayWindowState = "Hidden"
         job.cancel()
         super.onDestroy()
     }
@@ -205,11 +222,13 @@ class HabitMonitorService : Service() {
         private val overlayRemoval = AtomicReference<Unit?>()
         @Volatile internal var detectedForeground: String? = null
             private set
+        @Volatile internal var overlayWindowState = "Hidden"
+            private set
         @Volatile internal var overlayError: String? = null
             private set
         internal fun testOverlay(message: ClipperNotificationMessage, delayMs: Long): Boolean {
             if (!BuildConfig.DEBUG || !running) return false
-            overlayTest.set(OverlayTest(message, SystemClock.elapsedRealtime() + delayMs.coerceIn(0L, 5_000L)))
+            overlayTest.set(OverlayTest(message, SystemClock.elapsedRealtime() + delayMs.coerceIn(0L, InterventionTiming.PREVIEW_DELAY)))
             wakeMonitor.trySend(Unit)
             return true
         }

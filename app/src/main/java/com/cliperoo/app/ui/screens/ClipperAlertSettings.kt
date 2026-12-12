@@ -70,8 +70,8 @@ internal fun ClipperAlertSettings(live: Boolean) {
                 TextButton({ request.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("Request notification permission") }
             }
             if (options.enabled) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Intentionality questions", Modifier.weight(1f))
+                if (living) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Questions in Clipper’s speech cloud", Modifier.weight(1f))
                     Switch(options.intentionality, { update(options.copy(intentionality = it)) })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {

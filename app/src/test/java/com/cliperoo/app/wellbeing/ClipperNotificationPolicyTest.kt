@@ -11,10 +11,10 @@ import kotlin.random.Random
 class ClipperNotificationPolicyTest {
     private val zone = ZoneId.of("UTC")
     private val now = Instant.parse("2026-04-04T13:00:00Z").toEpochMilli()
-    private val policy = ClipperNotificationPolicy(Random(7))
-    private val enabled = AlertOptions(true, false)
+    private val policy = ClipperNotificationPolicy(Random(7), InterventionTiming.conservative)
+    private val enabled = AlertOptions(true, false, companion = false)
     private val clean = BehavioralSnapshot(WellbeingState(), MonitoringAvailability.ACTIVE)
-    private val first = AlertContext(clean, now, zone, app = "selected", sessionStart = now - 4_000)
+    private val first = AlertContext(clean, now, zone, app = "selected", sessionStart = now - 4_000, passiveOverlay = true)
     private val seenFirst = BehavioralCheckpoint(firstQuestionDelivered = true)
 
     @Test fun pristineFirstOpeningIsEligibleAndItsOpportunityCannotRepeat() {
@@ -31,7 +31,7 @@ class ClipperNotificationPolicyTest {
             if (resumed) UsageTransitionType.FOREGROUND_RESUMED else UsageTransitionType.FOREGROUND_PAUSED)
         val events = listOf(event(280, true), event(265, false), event(190, true), event(170, false), event(5, true))
         val data = alertEvidence(events, setOf("selected"), seenFirst, EvaluationOutcome(seenFirst, clean),
-            now, zone, true, "cliperoo")
+            now, zone, true, "cliperoo").copy(passiveOverlay = true)
         assertEquals(3, data.openings)
         assertEquals(AlertCategory.INTENTION, policy.evaluate(data, seenFirst, enabled).message?.category)
         assertNull(policy.evaluate(data.copy(openings = 2), seenFirst, enabled).message)
@@ -71,7 +71,7 @@ class ClipperNotificationPolicyTest {
         val prompt = first.copy(openings = 3)
         assertEquals(5, state.alertDeliveries.size)
         assertEquals("Daily budget reached", policy.evaluate(prompt, state, enabled).reason)
-        assertEquals("Contextual notification cooldown", policy.evaluate(prompt,
+        assertEquals("Contextual intervention cooldown", policy.evaluate(prompt,
             state.copy(alertDeliveries = delivered.take(1)), enabled).reason)
         val overnight = Instant.parse("2026-04-04T23:00:00Z").toEpochMilli()
         assertEquals("Quiet hours", policy.evaluate(prompt.copy(now = overnight), seenFirst, enabled.copy(quietNights = true)).reason)
@@ -79,6 +79,7 @@ class ClipperNotificationPolicyTest {
     }
 
     @Test fun positiveContextNeedsActivityAndDoesNotDelayTheNextQuestion() {
+        val enabled = enabled.copy(companion = true)
         val healthy = AlertContext(clean, now, zone, engaged = true, selectedLastSeen = now - 40 * 60_000)
         val companion = policy.evaluate(healthy, seenFirst, enabled).message!!
         assertTrue(companion.lineId.startsWith("POSITIVE:"))
@@ -99,11 +100,16 @@ class ClipperNotificationPolicyTest {
         assertEquals(ClipperMood.EXHAUSTED, policy.evaluate(tired, seenFirst, enabled).message?.mood)
     }
 
-    @Test fun livingClipperPreservesNativeQuestionPriorityAndSharesTheDeliveryBudget() {
-        val foregroundContext = first.copy(passiveOverlay = true)
+    @Test fun livingClipperRequiresOverlayAndSharesThePresentationCooldown() {
+        val enabled = enabled.copy(companion = true)
+        val policy = ClipperNotificationPolicy(Random(7), InterventionTiming.presentation)
+        val foregroundContext = first.copy(sessionStart = now - 7_000)
+        assertNull(policy.evaluate(first, BehavioralCheckpoint(), enabled).message)
+        assertNull(policy.evaluate(foregroundContext.copy(passiveOverlay = false), BehavioralCheckpoint(), enabled).message)
+        assertNull(policy.evaluate(foregroundContext.copy(interactive = false), BehavioralCheckpoint(), enabled).message)
         val question = policy.evaluate(foregroundContext, BehavioralCheckpoint(), enabled).message!!
         assertEquals(AlertCategory.INTENTION, question.category)
-        assertFalse(question.overlayOnly)
+        assertTrue(question.overlayOnly)
 
         val companion = policy.evaluate(foregroundContext, seenFirst, enabled).message!!
         assertEquals(AlertCategory.COMPANION, companion.category)
@@ -112,8 +118,25 @@ class ClipperNotificationPolicyTest {
         assertNull(policy.evaluate(foregroundContext.copy(passiveOverlay = false), seenFirst, enabled).message)
         val delivered = seenFirst.copy(alertDeliveries = listOf(companion.at(now - 5_000)))
         assertNull(policy.evaluate(foregroundContext, delivered, enabled).message)
-        assertEquals(AlertCategory.INTENTION,
-            policy.evaluate(foregroundContext.copy(openings = 3), delivered, enabled).message?.category)
+        assertNull(policy.evaluate(foregroundContext.copy(openings = 3), delivered, enabled).message)
+    }
+
+    @Test fun presentationMilestonesAndSeparateBudgets() {
+        val policy = ClipperNotificationPolicy(Random(4), InterventionTiming.presentation)
+        val gentle = first.copy(sessionStart = now - 2 * MINUTE_MS)
+        val firstReminder = policy.evaluate(gentle, seenFirst, enabled).message!!
+        val later = gentle.copy(now = now + 3 * MINUTE_MS)
+        val state = seenFirst.copy(alertDeliveries = listOf(firstReminder.at(now)))
+        assertNull(policy.evaluate(gentle, state, enabled).message)
+        assertTrue(policy.evaluate(later, state, enabled).message!!.lineId.startsWith("STRONG:"))
+        val contextual = List(12) {
+            AlertDelivery(now - (10 + it) * MINUTE_MS, AlertCategory.WELLBEING, null, "$it", "")
+        }
+        val spent = state.copy(alertDeliveries = contextual)
+        assertEquals("Daily contextual budget reached", policy.evaluate(gentle, spent, enabled).reason)
+        val outside = AlertContext(clean, now, zone, engaged = true)
+        assertEquals(AlertCategory.COMPANION,
+            policy.evaluate(outside, spent, enabled.copy(companion = true)).message?.category)
     }
 
     private fun ClipperNotificationMessage.at(time: Long) = AlertDelivery(time, category, app, opportunity, lineId)

@@ -47,7 +47,7 @@ class AndroidClipperNotifier(
             appContext.getSystemService(android.os.PowerManager::class.java)?.isInteractive != true ||
             appContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true) return false
         val allowed = when (message.category) {
-            AlertCategory.INTENTION -> options.intentionality
+            AlertCategory.INTENTION -> false
             AlertCategory.WELLBEING -> options.wellbeing
             AlertCategory.COMPANION -> options.companion
         }
@@ -57,9 +57,8 @@ class AndroidClipperNotifier(
     fun test(): Boolean = testDialogue(Dialogue.POSITIVE)
 
     internal fun testDialogue(topic: Dialogue): Boolean {
-        if (!BuildConfig.DEBUG) return false
+        if (!BuildConfig.DEBUG || topic == Dialogue.INTENTION) return false
         val category = when (topic) {
-            Dialogue.INTENTION -> AlertCategory.INTENTION
             Dialogue.GENTLE, Dialogue.STRONG, Dialogue.RESTLESS, Dialogue.FRUSTRATED, Dialogue.EXHAUSTED ->
                 AlertCategory.WELLBEING
             else -> AlertCategory.COMPANION
@@ -93,32 +92,18 @@ class AndroidClipperNotifier(
 
         if (!channelEnabled()) return false
 
-        val question = message.category == AlertCategory.INTENTION
+        if (message.category == AlertCategory.INTENTION) return false
         val companion = message.category == AlertCategory.COMPANION
-        val choices = when {
-            question -> listOf(ClipperChoice.SPECIFIC, ClipperChoice.BREAK, ClipperChoice.UNSURE)
-            companion -> emptyList()
-            else -> listOf(ClipperChoice.BREAK, ClipperChoice.LATER)
-        }
-        val timeout = if (companion) 30 * 60_000L else 10 * 60_000L
+        val choices = if (companion) emptyList() else listOf(ClipperChoice.BREAK, ClipperChoice.LATER)
+        val timeout = if (companion) 30 * MINUTE_MS else 10 * MINUTE_MS
         val token = java.util.UUID.randomUUID().toString()
         val pending = if (choices.isEmpty()) null else PendingClipperAlert(token, System.currentTimeMillis() + timeout,
-            message.app, question)
-        val title = if (question && message.app != null) {
-            val label = runCatching {
-                val pm = appContext.packageManager
-                pm.getApplicationLabel(pm.getApplicationInfo(message.app, 0)).toString().take(40)
-            }.getOrNull()
-            label?.let { "Back on $it?" } ?: message.title
-        } else message.title
+            message.app, question = false)
         val open = Intent(appContext, MainActivity::class.java).setAction("com.cliperoo.app.HOME")
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val builder = card(title, message.body).setTimeoutAfter(timeout).setContentIntent(
+        val builder = card(message.title, message.body).setTimeoutAfter(timeout).setContentIntent(
             PendingIntent.getActivity(appContext, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         )
-        if (question && message.app != null) {
-            builder.setPublicVersion(card("Clipper", "A note from Clipper").build())
-        }
         if (companion && id == NotificationResponses.PRODUCTION_ID) builder.setSilent(true)
         choices.forEach { choice ->
             builder.addAction(0, choice.label, NotificationResponses.action(appContext, id, token, choice))

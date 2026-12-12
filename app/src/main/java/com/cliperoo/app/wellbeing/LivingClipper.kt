@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.input.InputManager
 import android.os.Build
@@ -19,6 +20,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.cliperoo.app.ui.components.clipperDrawableFor
 import kotlin.math.roundToInt
@@ -63,18 +65,29 @@ internal fun overlayPackageAllowed(active: String?, selected: Set<String>, ownPa
         name != "android" && !sensitivePackage.containsMatchIn(name)
 }
 
-internal fun overlayWindowAlpha(maximum: Float) = minOf(.92f, maximum - .06f).coerceIn(0f, .92f)
+internal fun overlayWindowAlpha(maximum: Float) = (maximum - .01f).coerceIn(0f, .99f)
 
-/** Service-owned window. Every window and animation operation runs on the main thread. */
+internal fun overlayWindowFlags(touchable: Boolean): Int =
+    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+        if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+
+/** The character and speech stay passive. Only a separate, adjacent control strip accepts input. */
 internal class LivingClipperWindow(private val context: Context) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private var root: FrameLayout? = null
+    private var controls: LinearLayout? = null
     private var expire: Runnable? = null
     @Volatile var showingAbove: String? = null
         private set
+    @Volatile var windowState = "Hidden"
+        private set
     @Volatile var lastError: String? = null
         private set
+
+    private val paper = Color.rgb(255, 253, 245)
+    private val ink = Color.rgb(21, 28, 23)
+    private val outline = Color.rgb(81, 92, 75)
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
 
@@ -83,9 +96,40 @@ internal class LivingClipperWindow(private val context: Context) {
         context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false &&
         !ClipperWorker.visible
 
-    // The requested position is the physical right edge in every locale.
     @android.annotation.SuppressLint("RtlHardcoded")
-    fun show(message: ClipperNotificationMessage, packageName: String): Boolean {
+    private fun layout(manager: WindowManager, alpha: Float, touchable: Boolean, topOffset: Int = 0) =
+        WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            overlayWindowFlags(touchable),
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.RIGHT
+            this.alpha = alpha
+            x = dp(8)
+            y = dp(2) + topOffset
+            if (Build.VERSION.SDK_INT >= 30) {
+                flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                setFitInsetsTypes(0)
+                val insets = manager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()
+                )
+                x += insets.right
+                y += insets.top
+            }
+            title = if (touchable) "Living Clipper choices" else "Living Clipper"
+        }
+
+    private fun card(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), outline)
+    }
+
+    // Living Clipper attaches to the physical right edge in every locale.
+    @android.annotation.SuppressLint("RtlHardcoded")
+    fun show(message: ClipperNotificationMessage, packageName: String, test: Boolean = false): Boolean {
         if (root != null) return false
         if (!canShow()) {
             lastError = "Permission, screen or foreground unavailable"
@@ -95,86 +139,79 @@ internal class LivingClipperWindow(private val context: Context) {
             val maxOpacity = if (Build.VERSION.SDK_INT >= 31) {
                 context.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
             } else 1f
-            val windowAlpha = overlayWindowAlpha(maxOpacity)
-            if (windowAlpha <= 0f) {
+            val passiveAlpha = overlayWindowAlpha(maxOpacity)
+            if (passiveAlpha <= 0f) {
                 lastError = "Android does not allow touch-through opacity"
                 return false
             }
             val manager = checkNotNull(windows)
-            val layout = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.RIGHT
-                alpha = windowAlpha
-                x = dp(8)
-                y = dp(2)
-                if (Build.VERSION.SDK_INT >= 30) {
-                    flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                    setFitInsetsTypes(0)
-                    val insets = manager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
-                        WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()
-                    )
-                    x += insets.right
-                    y += insets.top
-                }
-                title = "Living Clipper"
-            }
+            val question = message.category == AlertCategory.INTENTION
+            val width = minOf(dp(218), context.resources.displayMetrics.widthPixels / 2 + dp(28))
             val view = FrameLayout(context)
             val bubble = TextView(context).apply {
                 text = message.body
-                setTextColor(Color.rgb(38, 41, 37))
-                textSize = 14f
-                maxWidth = dp(206)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(255, 253, 247))
-                    cornerRadius = dp(14).toFloat()
-                    setStroke(dp(1), Color.rgb(195, 190, 173))
-                }
+                setTextColor(ink)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                textSize = 15f
+                maxWidth = width
+                setPadding(dp(13), dp(9), dp(13), dp(9))
+                background = card(paper, 12)
             }
             view.addView(bubble, FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT
-            ).apply { topMargin = dp(42); rightMargin = dp(16) })
-            val pointer = View(context).apply { setBackgroundColor(Color.rgb(255, 253, 247)); rotation = 45f }
-            view.addView(pointer, FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP or Gravity.RIGHT).apply {
-                topMargin = dp(38); rightMargin = dp(32)
+                if (question) width else FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT
+            ).apply { topMargin = dp(48) })
+            val pointer = View(context).apply { setBackgroundColor(paper); rotation = 45f }
+            view.addView(pointer, FrameLayout.LayoutParams(dp(11), dp(11), Gravity.TOP or Gravity.RIGHT).apply {
+                topMargin = dp(43); rightMargin = dp(32)
             })
             val clipper = ImageView(context).apply {
                 setImageResource(clipperDrawableFor(message.mood))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = "Clipper"
             }
-            view.addView(clipper, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.RIGHT))
+            view.addView(clipper, FrameLayout.LayoutParams(dp(62), dp(62), Gravity.TOP or Gravity.RIGHT))
             val animate = ValueAnimator.areAnimatorsEnabled()
             if (animate) {
                 clipper.translationY = -dp(28).toFloat()
                 bubble.alpha = 0f
                 pointer.alpha = 0f
             }
-            manager.addView(view, layout)
+            manager.addView(view, layout(manager, passiveAlpha, touchable = false))
             root = view
             showingAbove = packageName
+            if (question) {
+                view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                val strip = questionControls(width) { choice ->
+                    if (root !== view || controls == null) return@questionControls
+                    if (!canShow() || choice == null) {
+                        finish(view, animate)
+                        return@questionControls
+                    }
+                    // Release the choices before recording a response so repeat taps cannot act.
+                    removeControls()
+                    val reply = NotificationResponses.answerOverlay(context, packageName, choice, live = !test)
+                    if (reply == null) finish(view, animate)
+                    else {
+                        bubble.text = reply
+                        windowState = "Showing reply"
+                        schedule(view, animate, InterventionTiming.REPLY_VISIBLE)
+                    }
+                }
+                // Outside these three rows touches reach the foreground app, including the speech panel.
+                manager.addView(strip, layout(manager, 1f, touchable = true, topOffset = view.measuredHeight))
+                controls = strip
+            }
+            windowState = if (question) "Showing question" else "Showing passive message"
             lastError = null
             if (animate) {
                 clipper.animate().translationY(0f).setDuration(250).start()
                 bubble.animate().alpha(1f).setStartDelay(160).setDuration(220).start()
                 pointer.animate().alpha(1f).setStartDelay(160).setDuration(220).start()
             }
-            val accessibility = context.getSystemService(AccessibilityManager::class.java)
-            val readingTime = if (Build.VERSION.SDK_INT >= 29) {
-                accessibility?.getRecommendedTimeoutMillis(5_000, AccessibilityManager.FLAG_CONTENT_TEXT) ?: 5_000
-            } else 5_000
-            expire = Runnable {
-                if (root === view) {
-                    if (animate) view.animate().alpha(0f).translationY(-dp(18).toFloat()).setDuration(250)
-                        .withEndAction { if (root === view) remove() }.start()
-                    else remove()
-                }
-            }.also { handler.postDelayed(it, readingTime.toLong()) }
+            schedule(view, animate, if (question) InterventionTiming.QUESTION_VISIBLE else InterventionTiming.PASSIVE_VISIBLE,
+                question)
             return true
         } catch (error: RuntimeException) {
             lastError = "Overlay window unavailable · ${error.javaClass.simpleName}"
@@ -183,16 +220,81 @@ internal class LivingClipperWindow(private val context: Context) {
         }
     }
 
-    fun remove() {
+    private fun questionControls(width: Int, answer: (ClipperChoice?) -> Unit) =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            minimumWidth = width
+            fun button(label: String, onClick: () -> Unit) = TextView(context).apply {
+                text = label
+                textSize = 14f
+                setTextColor(ink)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER
+                background = card(Color.rgb(226, 238, 219), 5)
+                filterTouchesWhenObscured = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+                setAccessibilityDelegate(object : View.AccessibilityDelegate() {
+                    override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                        super.onInitializeAccessibilityNodeInfo(host, info)
+                        info.className = android.widget.Button::class.java.name
+                    }
+                })
+            }
+            listOf(ClipperChoice.SPECIFIC, ClipperChoice.BREAK).forEach { choice ->
+                addView(button(choice.label) { answer(choice) }, LinearLayout.LayoutParams(width, dp(48)))
+            }
+            val dismissWidth = dp(78)
+            val bottom = LinearLayout(context)
+            bottom.addView(button(ClipperChoice.UNSURE.label) { answer(ClipperChoice.UNSURE) },
+                LinearLayout.LayoutParams(width - dismissWidth, dp(48)))
+            bottom.addView(button("Dismiss") { answer(null) }, LinearLayout.LayoutParams(dismissWidth, dp(48)))
+            addView(bottom)
+        }
+
+    private fun schedule(view: FrameLayout, animate: Boolean, duration: Int, question: Boolean = false) {
+        expire?.let(handler::removeCallbacks)
+        val flags = AccessibilityManager.FLAG_CONTENT_TEXT or
+            if (question) AccessibilityManager.FLAG_CONTENT_CONTROLS else 0
+        val accessibility = context.getSystemService(AccessibilityManager::class.java)
+        val timeout = if (Build.VERSION.SDK_INT >= 29) accessibility?.getRecommendedTimeoutMillis(duration, flags)
+            ?: duration else duration
+        expire = Runnable { finish(view, animate) }.also { handler.postDelayed(it, timeout.toLong()) }
+    }
+
+    private fun finish(view: FrameLayout, animate: Boolean) {
+        if (root !== view) return
         expire?.let(handler::removeCallbacks)
         expire = null
-        val view = root ?: return
-        root = null
-        showingAbove = null
-        view.animate().cancel()
-        for (i in 0 until view.childCount) view.getChildAt(i).animate().cancel()
+        removeControls()
+        windowState = "Closing"
+        if (animate) view.animate().alpha(0f).translationY(-dp(18).toFloat()).setDuration(250)
+            .withEndAction { if (root === view) remove() }.start()
+        else remove()
+    }
+
+    private fun removeControls() {
+        val strip = controls ?: return
+        controls = null
+        detach(strip)
+    }
+
+    private fun detach(view: View) {
         runCatching { windows?.removeViewImmediate(view) }.onFailure {
             lastError = "Overlay removal · ${it.javaClass.simpleName}"
         }
+    }
+
+    fun remove() {
+        expire?.let(handler::removeCallbacks)
+        expire = null
+        removeControls()
+        val view = root ?: return
+        root = null
+        showingAbove = null
+        windowState = "Hidden"
+        view.animate().cancel()
+        for (i in 0 until view.childCount) view.getChildAt(i).animate().cancel()
+        detach(view)
     }
 }

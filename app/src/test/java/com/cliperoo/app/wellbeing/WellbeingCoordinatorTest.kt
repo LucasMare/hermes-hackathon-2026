@@ -150,12 +150,13 @@ class WellbeingCoordinatorTest {
         val source = FakeUsageEventSource()
         val clock = FakeClockProvider(t0)
         val notifier = RecordingNotifier()
-        fun coordinator() = WellbeingCoordinator(access, source, store, clock, notifier = notifier)
+        fun coordinator() = WellbeingCoordinator(access, source, store, clock, notifier = notifier,
+            alertContext = { it.copy(passiveOverlay = true) })
         coordinator().evaluateBlocking(selected, WellbeingState())
         source.events = listOf(UsageEventRecord(selected.single(), "Main", t0 + 1_000,
             UsageTransitionType.FOREGROUND_RESUMED))
-        clock.nowMs += 5_000
-        clock.elapsedMs += 5_000
+        clock.nowMs += 8_000
+        clock.elapsedMs += 8_000
         val opened = coordinator().evaluateBlocking(selected, WellbeingState(), false, true)
         assertEquals(ClipperMood.HAPPY, opened.wellbeing.mood)
         assertEquals(AlertCategory.INTENTION, notifier.sent.single().category)
@@ -181,6 +182,7 @@ class WellbeingCoordinatorTest {
             checkpointStore = store,
             clockProvider = clock,
             notifier = notifier,
+            notificationPolicy = ClipperNotificationPolicy(timing = InterventionTiming.conservative),
         )
 
         // Cold baseline.

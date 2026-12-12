@@ -9,10 +9,10 @@ import android.net.Uri
 import org.json.JSONObject
 
 internal enum class ClipperChoice(val label: String, val reply: String, val pauseMinutes: Int) {
-    SPECIFIC("Something specific", "Fair enough. I'll leave you to it.", 60),
-    BREAK("Taking a break", "Enjoy it. Just make sure it's a break you actually want.", 30),
-    UNSURE("No idea", "Maybe this is a good moment to put the phone down.", 30),
-    LATER("Not now", "Fair enough. I'll give you some room.", 30),
+    SPECIFIC("Something specific", "Fair enough. I'll leave you to it.", InterventionTiming.SPECIFIC_PAUSE_MINUTES),
+    BREAK("Taking a break", "Enjoy it. Just make sure it's a break you actually want.", InterventionTiming.GENERAL_PAUSE_MINUTES),
+    UNSURE("No idea", "Maybe this is a good moment to put the phone down.", InterventionTiming.GENERAL_PAUSE_MINUTES),
+    LATER("Not now", "Fair enough. I'll give you some room.", InterventionTiming.GENERAL_PAUSE_MINUTES),
 }
 
 class ClipperResponseReceiver : BroadcastReceiver() {
@@ -73,17 +73,37 @@ internal object NotificationResponses {
         val now = System.currentTimeMillis()
         if (!pending.accepts(choice, token, now)) return@synchronized
         val live = id == PRODUCTION_ID
-        val editor = store.edit().remove(key).putString("last", choice.label + if (live) "" else " (test)")
-        val until = now + choice.pauseMinutes * 60_000L
-        if (live && choice == ClipperChoice.SPECIFIC && pending.app != null) {
-            val current = questions(context, now).toMutableMap()
-            current[pending.app] = until
-            editor.putString("questionPauses", JSONObject(current).toString())
-        } else if (live) editor.putLong("snoozeUntil", until)
-        if (!editor.commit()) return@synchronized
+        if (!saveResponse(context, store.edit().remove(key), pending.app, choice, live, now)) return@synchronized
         val manager = context.getSystemService(NotificationManager::class.java) ?: return@synchronized
         runCatching { AndroidClipperNotifier(context).reply(manager, id, choice.reply) }
         Unit
+    }
+
+    /** The owning window consumes its active question before invoking this persistence path. */
+    fun answerOverlay(context: Context, app: String, choice: ClipperChoice, live: Boolean): String? = synchronized(lock) {
+        if (choice == ClipperChoice.LATER ||
+            !saveResponse(context, prefs(context).edit(), app, choice, live, System.currentTimeMillis())
+        ) return@synchronized null
+        when (choice) {
+            ClipperChoice.SPECIFIC -> choice.reply
+            ClipperChoice.BREAK -> "Enjoy it. See you later."
+            ClipperChoice.UNSURE -> "Maybe this is a good moment for a little break."
+            ClipperChoice.LATER -> null
+        }
+    }
+
+    private fun saveResponse(
+        context: Context, editor: android.content.SharedPreferences.Editor,
+        app: String?, choice: ClipperChoice, live: Boolean, now: Long
+    ): Boolean {
+        editor.putString("last", choice.label + if (live) "" else " (test)")
+        val until = now + choice.pauseMinutes * MINUTE_MS
+        if (live && choice == ClipperChoice.SPECIFIC && app != null) {
+            val current = questions(context, now).toMutableMap()
+            current[app] = until
+            editor.putString("questionPauses", JSONObject(current).toString())
+        } else if (live) editor.putLong("snoozeUntil", until)
+        return editor.commit()
     }
 
     private fun questions(context: Context, now: Long): Map<String, Long> = runCatching {

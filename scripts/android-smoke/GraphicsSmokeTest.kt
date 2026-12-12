@@ -39,27 +39,26 @@ class GraphicsSmokeTest {
         assertNotNull(posted.contentIntent)
     }
 
-    @Test fun nativeIntentionActionsReplySilentlyAndRemainOutsideProductionBudget() {
+    @Test fun questionsUseOverlayResponsesAndNeverPostNativeIntentionCards() {
         val sender = AndroidClipperNotifier(app)
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val manager = app.getSystemService(NotificationManager::class.java)
-        val labels = listOf("Something specific", "Taking a break", "No idea")
-        labels.forEachIndexed { index, label ->
-            assertTrue(sender.testDialogue(com.cliperoo.app.wellbeing.Dialogue.INTENTION))
-            val posted = manager.activeNotifications.single().notification
-            assertEquals(labels, posted.actions.map { it.title.toString() })
-            posted.actions[index].actionIntent.send()
-            shadowOf(android.os.Looper.getMainLooper()).idle()
-            assertEquals("$label (test)", com.cliperoo.app.wellbeing.NotificationResponses.last(app))
-            assertFalse(com.cliperoo.app.wellbeing.NotificationResponses.snoozed(app))
-            val reply = manager.activeNotifications.single().notification
-            assertTrue(reply.actions.isNullOrEmpty())
-            assertTrue(reply.flags and android.app.Notification.FLAG_ONLY_ALERT_ONCE != 0)
-            val another = (index + 1) % labels.size
-            posted.actions[another].actionIntent.send()
-            shadowOf(android.os.Looper.getMainLooper()).idle()
-            assertEquals("$label (test)", com.cliperoo.app.wellbeing.NotificationResponses.last(app))
+        assertFalse(sender.testDialogue(com.cliperoo.app.wellbeing.Dialogue.INTENTION))
+        assertTrue(manager.activeNotifications.isEmpty())
+        val responses = com.cliperoo.app.wellbeing.NotificationResponses
+        val choices = com.cliperoo.app.wellbeing.ClipperChoice.entries.take(3)
+        choices.forEach { choice ->
+            assertNotNull(responses.answerOverlay(app, "com.example.test", choice, live = false))
+            assertEquals("${choice.label} (test)", responses.last(app))
+            assertFalse(responses.snoozed(app))
+            assertTrue(manager.activeNotifications.isEmpty())
         }
+        assertTrue(sender.testDialogue(com.cliperoo.app.wellbeing.Dialogue.RESTLESS))
+        val card = manager.activeNotifications.single().notification
+        assertEquals(listOf("Taking a break", "Not now"), card.actions.map { it.title.toString() })
+        card.actions.first().actionIntent.send()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(manager.activeNotifications.single().notification.actions.isNullOrEmpty())
     }
 
     @Test fun cropCompressionLibraryAndPeerRendering() {

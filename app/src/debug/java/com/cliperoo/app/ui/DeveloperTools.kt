@@ -135,13 +135,14 @@ private fun NotificationTools(controller: AppController) {
     }
     if (saved != null) {
         val today = ClipperNotificationPolicy.deliveriesToday(saved, now, zone)
-        Text("Delivered today · ${today.size}/5 · companion ${today.count { it.category == AlertCategory.COMPANION }}/2")
+        val timing = InterventionTiming.active
+        Text("Delivered today · ${today.size}/${timing.dailyTotal} · companion ${today.count { it.category == AlertCategory.COMPANION }}/${timing.dailyCompanion}")
         val cooldowns = saved.alertDeliveries.filter { it.at > saved.alertCooldownResetAt }
         fun time(ms: Long?) = ms?.let { java.time.Instant.ofEpochMilli(it).toString() } ?: "none"
-        Text("Contextual cooldown until · ${time(cooldowns.lastOrNull { it.category != AlertCategory.COMPANION }?.at?.plus(30 * 60_000L))}")
-        Text("Companion cooldown until · ${time(cooldowns.lastOrNull { it.category == AlertCategory.COMPANION }?.at?.plus(6 * 60 * 60_000L))}")
+        Text("Contextual cooldown until · ${time(cooldowns.lastOrNull { it.category != AlertCategory.COMPANION }?.at?.plus(timing.minimumGap))}")
+        Text("Companion cooldown until · ${time(cooldowns.lastOrNull { it.category == AlertCategory.COMPANION }?.at?.plus(timing.companionGap))}")
         cooldowns.filter { it.category == AlertCategory.INTENTION && it.app != null }.groupBy { it.app }
-            .forEach { (app, alerts) -> Text("$app · question cooldown until ${time(alerts.last().at + 60 * 60_000L)}") }
+            .forEach { (app, alerts) -> Text("$app · question cooldown until ${time(alerts.last().at + timing.sameAppQuestionGap)}") }
     }
     Text("Foreground session · ${checkpoint?.activeSessionPackage ?: "none"}")
     Text("WorkManager · $worker")
@@ -179,7 +180,6 @@ private fun NotificationTools(controller: AppController) {
         feedback = "Default notification preferences restored"
     }) { Text("Restore notification defaults") }
     mapOf(
-        "Send intention question" to Dialogue.INTENTION,
         "Send restless notification" to Dialogue.RESTLESS,
         "Send frustrated notification" to Dialogue.FRUSTRATED,
         "Send exhausted notification" to Dialogue.EXHAUSTED,
@@ -189,7 +189,7 @@ private fun NotificationTools(controller: AppController) {
         "Send completed CLIP message" to Dialogue.CLIP,
     ).forEach { (label, topic) ->
         TextButton(onClick = {
-            feedback = if (notifier.testDialogue(topic)) "Test posted. Expand the question in Android’s shade to try its three responses."
+            feedback = if (notifier.testDialogue(topic)) "Test notification posted."
             else "Android blocked posting"
         }) { Text(label) }
     }
@@ -223,12 +223,41 @@ private fun LivingClipperTools(controller: AppController) {
     var foreground by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var decision by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(context) {
+    var window by remember { mutableStateOf("Hidden") }
+    var eligibility by remember { mutableStateOf("Waiting for an evaluation") }
+    var response by remember { mutableStateOf<String?>(null) }
+    val timing = InterventionTiming.active
+    LaunchedEffect(context, gateway) {
         while (true) {
             permission = android.provider.Settings.canDrawOverlays(context)
             foreground = HabitMonitorService.detectedForeground
             error = HabitMonitorService.overlayError
             decision = HabitMonitorService.lastEvaluation?.intervention
+            window = HabitMonitorService.overlayWindowState
+            response = NotificationResponses.last(context)
+            eligibility = withContext(Dispatchers.IO) {
+                val checkpoint = gateway?.checkpoint() ?: return@withContext "LIVE wellbeing is required"
+                val now = System.currentTimeMillis()
+                val zone = java.time.ZoneId.systemDefault()
+                val evidence = NotificationResponses.enrich(context, AlertContext(
+                    BehavioralSnapshot(WellbeingState(), MonitoringAvailability.ACTIVE), now, zone))
+                val last = checkpoint.alertDeliveries.lastOrNull { it.at > checkpoint.alertCooldownResetAt }
+                val quiet = AlertOptions.effective(context).quietNights
+                val local = java.time.Instant.ofEpochMilli(now).atZone(zone)
+                val contextualUsed = ClipperNotificationPolicy.deliveriesToday(checkpoint, now, zone)
+                    .count { it.category != AlertCategory.COMPANION }
+                val midnight = local.toLocalDate().plusDays(1).atStartOfDay(zone)
+                val budgetGate = if (contextualUsed >= timing.dailyContextual) midnight.toInstant().toEpochMilli() else now
+                val quietGate = if (!quiet) now else when {
+                    local.hour < 8 -> local.toLocalDate().atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+                    local.hour >= 22 -> midnight.plusHours(8).toInstant().toEpochMilli()
+                    else -> now
+                }
+                val earliest = maxOf(now, budgetGate, quietGate, evidence.cooldownUntil,
+                    last?.at?.plus(timing.minimumGap) ?: 0L)
+                if (earliest == now) "Now if there is an eligible app opportunity"
+                else java.time.Instant.ofEpochMilli(earliest).toString()
+            }
             kotlinx.coroutines.delay(750L)
         }
     }
@@ -237,6 +266,13 @@ private fun LivingClipperTools(controller: AppController) {
     Text("Detected foreground · ${foreground ?: "unknown"}")
     Text("Last intervention · ${decision ?: "none"}")
     Text("Last overlay error · ${error ?: "none"}")
+    Text("WindowManager · $window")
+    Text("Earliest contextual timing · $eligibility")
+    Text("Last answer · ${response ?: "none"}")
+    Text("Timing · opening ${timing.openingDelay / 1000}s · reminders ${timing.gentleAfter / MINUTE_MS} and ${timing.strongAfter / MINUTE_MS} min")
+    Text("Cooldowns · shared ${timing.minimumGap / MINUTE_MS} min · app question ${timing.sameAppQuestionGap / MINUTE_MS} min · companion ${timing.companionGap / MINUTE_MS} min")
+    Text("Daily limits · ${timing.dailyContextual} contextual · ${timing.dailyCompanion} companion")
+    Text("Question test · tap any response, use Dismiss, or wait ${InterventionTiming.QUESTION_VISIBLE / 1000}s to test timeout.")
     com.cliperoo.app.ui.components.ClipperMascot(mood, size = 52.dp, showAura = false)
     ClipperMood.entries.forEach { option ->
         TextButton({ mood = option }) { Text("Preview ${option.name.lowercase()}") }
@@ -245,13 +281,15 @@ private fun LivingClipperTools(controller: AppController) {
         Switch(delay, { delay = it })
         Text("Five-second delay")
     }
-    mapOf("Casual" to Dialogue.CASUAL, "Reflective" to Dialogue.REFLECTIVE,
-        "Concerned" to Dialogue.RESTLESS, "Positive" to Dialogue.POSITIVE).forEach { (label, topic) ->
+    mapOf("Casual Clipper" to Dialogue.CASUAL, "Reflective Clipper" to Dialogue.REFLECTIVE,
+        "Concerned Clipper" to Dialogue.RESTLESS, "Positive Clipper" to Dialogue.POSITIVE,
+        "interactive question" to Dialogue.INTENTION).forEach { (label, topic) ->
         TextButton({
-            val message = ClipperNotificationPolicy().message(topic, mood, AlertCategory.COMPANION)
-            feedback = if (HabitMonitorService.testOverlay(message, if (delay) 5_000L else 0L))
+            val category = if (topic == Dialogue.INTENTION) AlertCategory.INTENTION else AlertCategory.COMPANION
+            val message = ClipperNotificationPolicy().message(topic, mood, category)
+            feedback = if (HabitMonitorService.testOverlay(message, if (delay) InterventionTiming.PREVIEW_DELAY else 0L))
                 "Appearance queued. Open a selected app." else "Faster habit checks are stopped."
-        }) { Text("Show ${label.lowercase()} Clipper") }
+        }) { Text("Show ${label.replaceFirstChar { it.lowercase() }}") }
     }
     TextButton({ HabitMonitorService.removeTestOverlay(); feedback = "Window removal requested." }) { Text("Remove active overlay") }
     TextButton({
@@ -260,5 +298,11 @@ private fun LivingClipperTools(controller: AppController) {
             feedback = "Intervention cooldowns reset."
         }
     }, enabled = gateway != null) { Text("Reset intervention cooldowns") }
+    TextButton({
+        scope.launch {
+            withContext(Dispatchers.IO) { gateway?.resetAlertBudget() }
+            feedback = "Daily intervention budget reset."
+        }
+    }, enabled = gateway != null) { Text("Reset daily intervention budget") }
     if (feedback.isNotBlank()) Text(feedback)
 }

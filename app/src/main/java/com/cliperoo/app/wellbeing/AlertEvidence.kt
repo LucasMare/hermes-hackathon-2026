@@ -22,12 +22,12 @@ internal fun alertEvidence(
         it.packageName == app && it.endMs <= start
     }?.endMs ?: previous.lastSelectedEndedAtMs?.takeIf { previous.lastSelectedPackage == app && it <= start }
     val count = window.sessions.asSequence().filter {
-        it.packageName == app && it.startMs in (now - 5 * MINUTE)..now
+        it.packageName == app && it.startMs in (now - InterventionTiming.REOPENING_WINDOW)..now
     }.map { it.startMs }.fold(emptyList<Long>()) { openings, time ->
-        if (openings.lastOrNull()?.let { time - it < 10_000 } == true) openings else openings + time
+        if (openings.lastOrNull()?.let { time - it < InterventionTiming.DISTINCT_OPENING_GAP } == true) openings else openings + time
     }
     val openings = count.size + if (start != null && window.sessions.none { it.startMs == start && it.packageName == app } &&
-        (count.lastOrNull()?.let { start - it >= 10_000 } ?: true)) 1 else 0
+        (count.lastOrNull()?.let { start - it >= InterventionTiming.DISTINCT_OPENING_GAP } ?: true)) 1 else 0
     val recentActivity = events.any {
         now - it.timestampMs in 0..2 * MINUTE &&
             ((it.type == UsageTransitionType.FOREGROUND_RESUMED && it.packageName != ownPackage && it.packageName !in selected) ||
@@ -42,6 +42,7 @@ internal fun alertEvidence(
         engaged = interactive && recentActivity && window.endingActivePackage != ownPackage &&
             (selectedLastSeen == null || now - selectedLastSeen >= 5 * MINUTE),
         selectedLastSeen = selectedLastSeen,
+        interactive = interactive,
         recovery = outcome.nextCheckpoint.rawStrain < previous.rawStrain &&
             UsagePattern.RECOVERING in outcome.snapshot.patterns,
         worsening = outcome.nextCheckpoint.rawStrain > previous.rawStrain
