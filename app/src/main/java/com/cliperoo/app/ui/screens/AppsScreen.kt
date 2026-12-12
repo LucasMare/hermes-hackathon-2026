@@ -49,7 +49,6 @@ fun AppsScreen(
     var accessError by remember { mutableStateOf(false) }
     var chooseApps by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Settings", style = MaterialTheme.typography.headlineLarge)
         androidx.compose.material3.TextButton(onClick = onPrivacy) { Text("Permissions & privacy") }
         com.cliperoo.app.ui.DeveloperToolsEntry(onDeveloper)
         ClipperAlertSettings(controller.wellbeing.mode == Mode.LIVE)

@@ -13,6 +13,7 @@ import com.cliperoo.app.ui.theme.DeskInk
 import com.cliperoo.app.ui.theme.DeskIvory
 import com.cliperoo.app.ui.theme.DeskOrange
 import com.cliperoo.app.ui.theme.woodDesk
+import com.cliperoo.app.ui.theme.stationeryPanel
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.key
@@ -223,7 +224,7 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
             ) { padding ->
                 val notebook = activeTab == CliperooTab.HOME
                 val cabinet = activeTab == CliperooTab.ARCHIVE
-                Box(Modifier.fillMaxSize().then(if (notebook || cabinet) Modifier.woodDesk() else Modifier).padding(padding),
+                Box(Modifier.fillMaxSize().woodDesk().padding(padding),
                     contentAlignment = Alignment.TopCenter) {
                     if (notebook) {
                         HomeScreen(state, draft, socialStatus, controller, onSignIn = ::signInAndLoadArchive,
@@ -253,20 +254,19 @@ fun CliperooApp(controller: AppController, openHome: Int = 0) {
                         modifier = Modifier
                             .widthIn(max = 600.dp)
                             .fillMaxSize()
+                            .padding(horizontal = 15.dp, vertical = 13.dp)
+                            .stationeryPanel()
                             .verticalScroll(key(activeTab) { rememberScrollState() })
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        // Masthead and contextual navigation
-                        Row(
+                        if (activeTab == CliperooTab.APPS) Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("cliperoo.", style = MaterialTheme.typography.titleLarge)
-                            if (activeTab == CliperooTab.APPS) {
-                                TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
-                            }
+                            Text("Settings", style = MaterialTheme.typography.headlineSmall)
+                            TextButton(onClick = { requestTabChange(CliperooTab.HOME) }) { Text("Done") }
                         }
 
                         if (activeTab == CliperooTab.APPS || controller.wellbeing.mode == Mode.DEMO || !isLiveSocial) {
