@@ -1,3 +1,5 @@
+> Historical checkpoint. For current setup and acceptance, see the [README](../../README.md) and [handoff](../HANDOFF.md).
+
 # Social Integration Guide (Agent 04 -> Integration Lead & UI)
 
 This document describes the live Firebase `ConsentGateway` implementation on `feat/social`, how to configure Firebase, and how the integration lead activates live social independently of wellbeing mode.

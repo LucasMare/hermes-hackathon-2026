@@ -57,7 +57,7 @@ All thresholds are **internal behavioral heuristics**, never user-configured dai
 
 ## 2. Original integration notes
 
-The final shell activates AndroidWellbeingGateway by default. It evaluates on resume, app selection changes and manual refresh. The opt-in WorkManager scheduler and permission controls are described in POST_INTEGRATION.md. The JobScheduler examples below are historical and have been replaced. See MVP_VERIFICATION.md for the current build commands.
+The final shell activates AndroidWellbeingGateway by default. It evaluates on resume, app selection changes and manual refresh. The JobScheduler examples below describe the original integration plan. See the [submission handoff](HANDOFF.md) for current build commands and the [post-integration checkpoint](archive/POST_INTEGRATION.md) for the transition to WorkManager.
 
 ### A. `AppController` & `WellbeingGateway` Compatibility
 Per `docs/CONTRACTS.md`:

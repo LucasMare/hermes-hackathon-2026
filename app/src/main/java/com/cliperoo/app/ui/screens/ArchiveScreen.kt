@@ -28,7 +28,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import com.cliperoo.app.core.*
 import com.cliperoo.app.ui.components.*
-import com.cliperoo.app.ui.theme.CliperooColors
 import java.text.DateFormat
 import java.util.Date
 
