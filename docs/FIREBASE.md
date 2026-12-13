@@ -1,16 +1,22 @@
-# Firebase and real social setup (social agent)
-1. Create a shared Firebase project in https://console.firebase.google.com/. Register Android `com.cliperoo.app`. Enable Anonymous Authentication, create Firestore. Obtain app/google-services.json locally; it is ignored in this kit. Do not commit service accounts/admin keys. Configure each teammate's access separately.
-2. Coordinate Gradle patch with lead: add compatible Firebase BoM, main `firebase-auth` and `firebase-firestore` modules, Google Services plugin conditionally applied only when the configuration file exists (or initialize Firebase explicitly with provided app options). Include `kotlinx-coroutines-play-services` for Task.await if used. Verify compatible versions from official docs; no separate deprecated KTX modules. Demo build must succeed without config. Add INTERNET permission. Add ZXing generation and scanner or manual fallback; scanner must handle unavailable Play Services/camera permission gracefully.
-3. Proposed Firestore collections: `users/{uid}` (private profile); `clipInvitations/{randomId}` (creator, joined participant, expiry, status, per-participant confirmations + frozen snapshots); `clipEvents/{invitationId}` (canonical participant IDs, both frozen snapshots, signature IDs, server timestamp). Archive query uses `array-contains` auth UID. Use random high-entropy invite IDs, never a public user ID; manual fallback should not make IDs enumerable (use long code or rate-limited server). Do not expose live private profiles to strangers; share a consent preview with the joined participant only.
-4. Enforce with security rules: authenticated creator, distinct joiner, immutable participant IDs after join, each participant writes only own confirmation/snapshot, no changing confirmed data, timestamp expiry via request.time, completion only after both confirmations, event document ID tied to invite, exact event payload matches frozen snapshots, event creation atomically tied to completed invite using transactions and getAfter, read only by participants, no ordinary update/delete. Consider privacy/account deletion separately. Validate shape/size/fields. Firestore rules are NOT a rate limiter. If these guarantees cannot be expressed safely in rules, use a small trusted callable function only with lead approval; do not ship open rules.
-5. Implement invitation expiry, cancellation/error states, race-safe joins and retry/idempotency. Client should wait for server acknowledgement before declaring success. Transaction requires network; handle offline explicitly. No silent fake exchanges in LIVE mode.
-6. Test with Firebase Emulator Suite and rules unit tests: unauthenticated read/write denied; stranger denied; self-CLIP denied; third participant denied; expired invite rejected; one-party confirmation insufficient; cannot spoof snapshot; repeated completion creates one event; archives private; completed event immutable. Then test two devices. Initial firestore.rules intentionally denies all. Never replace with test-mode rules in shared project.
+# Firebase setup and verification
 
-References: https://firebase.google.com/docs/android/setup ; https://firebase.google.com/docs/firestore/security/rules-conditions ; https://firebase.google.com/docs/firestore/manage-data/transactions ; https://firebase.google.com/docs/emulator-suite ; https://firebase.google.com/docs/auth/android/anonymous-auth
+Register Android `com.cliperoo.app` in the intended Firebase project. Enable Anonymous Authentication and provision Cloud Firestore. Obtain `app/google-services.json` for that Android client. The file is ignored and contains client identifiers and an API key used to route requests. Authorization is enforced by Firebase Authentication and Firestore rules. Keep service-account keys and signing credentials outside the checkout. See the [Firebase API key documentation](https://firebase.google.com/docs/projects/api-keys).
 
-## Implemented files on `feat/social`
-- `firestore.rules`, `firestore.indexes.json`, `firebase.json`: Participant-scoped security rules with `getAfter`/`existsAfter` atomic `clipEvents` creation, `request.time` TTL checks, and default deny.
-- `firebase-tests/firestore.rules.test.mjs`: Emulator Suite security rule tests.
-- `app/src/main/java/com/cliperoo/app/data/`: `SocialModels.kt`, `ClipQrCodec.kt`, `SocialBackend.kt`, `FirebaseClientProvider.kt`, `FirestoreSocialBackend.kt`, `FirebaseSocialGateway.kt`.
-- `app/src/test/java/com/cliperoo/app/data/`: `InMemorySocialBackend.kt`, `FirebaseSocialGatewayTest.kt`, `ClipQrCodecTest.kt`.
-- See `docs/SOCIAL_INTEGRATION.md` for Firebase setup, Emulator test commands, and Integration Lead wiring steps.
+## Repository configuration
+
+- `firebase.json` binds `firestore.rules` and `firestore.indexes.json` and sets Auth and Firestore emulator ports to 9099 and 8080.
+- Profiles in `users` are owner-private. Reads of `clipInvitations` and `clipEvents` are participant-scoped. The rules check expiry, both confirmations and the exact snapshots, and bind atomic event creation to the completed invitation. Unmatched document paths deny access by default.
+- The Archive query uses `participantUids` and descending `createdAt`. The index file defines that composite index and exempts large legacy photo and packed Paper fields across profiles, invitations and events.
+- This submission changes no schema, rule or index. An existing backend on the integrated V4.3 configuration needs no deployment. Verify the target project's rules and index readiness before using LIVE with a new or older project. For a separately approved deployment to an intended project, use `firebase deploy --only firestore:rules,firestore:indexes --project PROJECT_ID`.
+
+## Emulator checks
+
+From the repository root, with Node.js, npm and the Firebase CLI installed:
+
+```bash
+npm ci --prefix firebase-tests
+firebase emulators:exec --project demo-cliperoo --only auth,firestore \
+  'node --test firebase-tests/firestore.rules.test.mjs firebase-tests/account.emulator.test.mjs'
+```
+
+The optional debug Android emulator backend uses `-Pcliperoo.emulatorHost=10.0.2.2` alongside explicit LIVE switches. It uses a separate Android application ID. See [historical setup notes](archive/V3_TESTING.md#isolated-firebase) for the emulator workflow. Use a dedicated test identity and keep personal Firebase account data on its existing installation.

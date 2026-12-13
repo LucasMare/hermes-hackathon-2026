@@ -1,3 +1,5 @@
+> Historical checkpoint. For current setup and acceptance, see the [README](../../README.md) and [handoff](../HANDOFF.md).
+
 > **Combined build** — See [MVP verification and Firebase setup](MVP_VERIFICATION.md) for current results. The notes below record earlier checkpoints.
 
 # Packaging verification

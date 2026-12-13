@@ -1,3 +1,5 @@
+> Historical checkpoint. For current setup and acceptance, see the [README](../../README.md) and [handoff](../HANDOFF.md).
+
 # Task board (lead updates)
 | ID | Owner | Deliverable | Gate |
 |---|---|---|---|

@@ -1,3 +1,5 @@
+> Historical checkpoint. For current setup and acceptance, see the [README](../../README.md) and [handoff](../HANDOFF.md).
+
 > Historical integration checkpoint. See [current verification](POST_INTEGRATION.md) for the updated APK and device results.
 
 # Cliperoo combined debug build
@@ -74,4 +76,4 @@ The merges brought in the UI screens, design components, wellness engine, Androi
 
 ## Remaining acceptance
 
-Follow [ACCEPTANCE.md](ACCEPTANCE.md). On a test phone verify permission denial, grant, selected versus unselected activity, away time, repeated refresh, process restart and reboot. On two distinct UIDs check camera refusal and manual entry, both consent orders, identical event IDs, received signatures, later Paper edits, offline failure and server reload. Test both live gateways together before representing the build as a verified two-device MVP.
+Follow [ACCEPTANCE.md](../ACCEPTANCE.md). On a test phone verify permission denial, grant, selected versus unselected activity, away time, repeated refresh, process restart and reboot. On two distinct UIDs check camera refusal and manual entry, both consent orders, identical event IDs, received signatures, later Paper edits, offline failure and server reload. Test both live gateways together before representing the build as a verified two-device MVP.

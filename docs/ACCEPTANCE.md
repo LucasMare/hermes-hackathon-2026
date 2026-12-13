@@ -1,6 +1,12 @@
 # Release gates
 
-Use the [V4.2 handoff](HANDOFF.md#v42--ui-polish-and-quality-of-life) for the latest evidence and outstanding release gates.
+Use the [submission handoff](HANDOFF.md) for current build and signing commands.
+
+## V4.3 device acceptance
+
+- Update a known LIVE installation in place and verify its account, current Paper, selected apps and historical memories survive. Confirm the branded cold launch and the first tap on Paper, including while Archive is loading. Use a separate test account for first-time onboarding, optional permission denial and searchable app selection.
+- On two phones, check NFC and BLE from Clip-it. Reopen or cancel discovery, rename a profile, and check expiry. With an extra phone, verify same-name peers remain separate and selection stays explicit. Complete a mutual exchange with and without a sticker offer and open both private Archives.
+- Verify LIVE Release shows read-only diagnostics through the Settings title shortcut. Keep write and simulated intervention controls on LIVE Debug.
 
 ## V4.2 device acceptance
 

@@ -1,13 +1,10 @@
 # Architecture
-Single Android Gradle module; Kotlin 2.0.21, AGP 8.7.3, checked-in Gradle 9.6.0 wrapper, JVM target 17, compile/target 35, min 28. Deliberately pinned, not latest. Source root `app/src/main/java/com/cliperoo/app`.
 
-- `core/Models.kt`, `Contracts.kt`: shared immutable data shapes and gateway interfaces. Lead owns changes.
-- `core/AppController.kt`: single observable UI state, local edits, gateway orchestration. Lead owns; extend live operations with coroutine error/loading state and persistence. No cloud calls in composables.
-- `core/AppGraph.kt`: dependency wiring; lead owns independent demo/live choices. CliperooModel in MainActivity owns the activity-scoped controller, selects BuildConfig modes and retains edits across rotation. The default uses live Android monitoring and enables live social when app/google-services.json is present. See MVP_VERIFICATION.md.
-- `ui/`: design agent; consumes controller; owns all composables and assets. Basic tabs already available, not Navigation Compose (avoid adding dependency unless needed).
-- `wellbeing/`: monitoring agent; pure strain calculation + Android UsageStats adapter. Local only. Use mock source in tests. Real processing off main thread; coordinate API change if necessary.
-- `data/`: social agent owns new live Firebase files; existing LocalJsonStore is the demo persistence boundary (coordinate schema changes). DemoSocial remains available.
-- `app/build.gradle.kts`, root Gradle, `AndroidManifest.xml`, MainActivity: lead coordinates all changes.
-- `firestore.rules`, `firebase.json`: social agent. Participant-only rules and local emulator tests are included. Deployment is separate.
+Cliperoo uses a single Android module with Kotlin, Jetpack Compose, Material 3 and manual dependency injection. The pinned wrapper is Gradle 9.6.0 and the daemon and compiler target use JDK/JVM 17. The Android compile and target SDK are 35, with min SDK 28.
 
-The starter stores profile + selected apps + wellbeing + demo archives in private SharedPreferences JSON. For MVP this avoids DataStore dependency; migrate to DataStore only if necessary, with stable identity and backwards-compatible data handling. Live and demo identities/archive must not mix. Use independent environment selection, not a fake event after a live error. Keep mock data demonstrably labeled.
+- `core/` defines models and gateway contracts. The activity-scoped controller coordinates local persistence, Paper drafts and the social session. The graph selects the usage and social adapters independently from the build modes.
+- `ui/` renders the desk, Paper, Clip-it and cabinet in Compose. The same viewer renders frozen preview and Archive geometry. Scoped photo selection and the editor support reusable artwork and independently transformed placements.
+- `wellbeing/` consumes Android UsageStats locally. The strain engine and persisted checkpoints drive recovery and Clipper's mood. A foreground service coordinates Living Clipper windows and contextual notifications, and WorkManager handles periodic checks when enabled. See [wellbeing](WELLBEING.md).
+- `nfc/` implements the HCE invitation and BLE discovery and transfer. Clip-it selects complementary roles while active. A short-lived token is handed to the social session.
+- `data/` contains the private JSON store, DEMO adapters, Firebase client and Firestore repositories. Firebase Auth supplies the LIVE identity. Firestore binds participant consent to immutable snapshots. LIVE errors are surfaced to the user and local DEMO state is independently labeled. See [Firebase setup](FIREBASE.md) and [contracts](CONTRACTS.md).
+- `app/src/debug` adds privileged support tools and the Compose preview samples. `app/src/release` supplies read-only diagnostics. See the [handoff](HANDOFF.md) for builds and device checks.

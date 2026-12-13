@@ -13,7 +13,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
-import java.time.LocalTime
 import java.util.concurrent.atomic.AtomicReference
 import androidx.core.app.NotificationCompat
 import com.cliperoo.app.BuildConfig

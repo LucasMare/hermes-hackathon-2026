@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Apply Google Services only when app/google-services.json is present so demo builds never fail without credentials.
+// The Android client configuration is optional for DEMO and emulator builds.
 if (file("google-services.json").exists() && !providers.gradleProperty("cliperoo.emulatorHost").isPresent) {
     apply(plugin = "com.google.gms.google-services")
 }
@@ -47,6 +47,21 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
+
+tasks.register<Copy>("submissionDebugApk") {
+    val mode = usageMode.lowercase()
+    require(usageMode == socialMode && !providers.gradleProperty("cliperoo.emulatorHost").isPresent) {
+        "Submission APKs require matching LIVE or DEMO modes and no emulator override."
+    }
+    require(usageMode != "LIVE" || file("google-services.json").isFile) {
+        "The LIVE submission APK requires app/google-services.json."
+    }
+    dependsOn("assembleDebug")
+    from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
+    into(layout.buildDirectory.dir("outputs/submission"))
+    rename { "cliperoo-v4.3-$mode-debug.apk" }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
